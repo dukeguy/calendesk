@@ -153,7 +153,7 @@ connected (which it already is).
     FullCalendar's free single-column day view (no cost, loses the
     per-staff columns).
 
-  Double-click a time slot (or the "New appointment" button) opens a popup
+  Click a time slot (or the "New appointment" button) opens a popup
   to book: search and pick a customer (type to filter by first + last name),
   pick staff, search and add one or more services (type to filter — results
   are grouped by category to make them easy to find — click a result to add

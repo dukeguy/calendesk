@@ -393,8 +393,6 @@ function CalendarPageInner() {
   const [deleteChoiceOpen, setDeleteChoiceOpen] = useState(false);
   const [pendingDeleteScope, setPendingDeleteScope] = useState<"one" | "series">("one");
 
-  const lastClickRef = useRef<{ time: number; dateStr: string } | null>(null);
-
   async function loadReferenceData() {
     const [s, sv, w, o] = await Promise.all([
       supabase.from("staff").select("*").order("full_name"),
@@ -619,23 +617,16 @@ function CalendarPageInner() {
     openEditFormFromEvent(click.event);
   }
 
-  // Double-click on an empty calendar slot opens the booking modal at that time.
-  // FullCalendar's dateClick fires on every click; we detect a second click on
-  // the same slot within 400ms as a double-click. In the Day view's per-staff
-  // columns, a click also carries which resource (staff column) it landed in,
-  // so the new booking defaults to that staff member.
+  // A single click/tap on an empty calendar slot opens the booking modal at
+  // that time. (Used to require a double-click, but that doesn't translate
+  // well to touch — a double-tap on mobile often just gets eaten by the
+  // browser, e.g. as a zoom gesture — so booking from the calendar grid
+  // didn't work on phones/tablets. One click works everywhere.) In the Day
+  // view's per-staff columns, a click also carries which resource (staff
+  // column) it landed in, so the new booking defaults to that staff member.
   function handleDateClick(clickInfo: DateClickArg) {
-    const dateStr = clickInfo.date.toISOString();
-    const now = Date.now();
-    const last = lastClickRef.current;
     const resourceId = (clickInfo as unknown as { resource?: { id: string } }).resource?.id;
-
-    if (last && last.dateStr === dateStr && now - last.time < 400) {
-      lastClickRef.current = null;
-      openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
-    } else {
-      lastClickRef.current = { time: now, dateStr };
-    }
+    openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
   }
 
   function handleAddService(id: string) {
