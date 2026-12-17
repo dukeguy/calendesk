@@ -197,6 +197,14 @@ button.primary:disabled {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
 }
 
+/* The appointment form in particular: a fixed height (not just a cap), so
+   the popup stays put as you search for a customer/service, add or remove
+   services, or expand the repeat options — any content taller than this
+   scrolls inside the box instead of resizing it. */
+.appointment-modal {
+  height: 85vh;
+}
+
 .modal-header {
   display: flex;
   justify-content: space-between;

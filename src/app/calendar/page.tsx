@@ -203,15 +203,17 @@ function Modal({
   title,
   onClose,
   children,
+  className,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-box"
+        className={className ? `modal-box ${className}` : "modal-box"}
         onClick={(e) => e.stopPropagation()}
         // Safety net: a drop that lands slightly outside a row's exact
         // bounds would otherwise fall through to the browser's default
@@ -1196,38 +1198,38 @@ function CalendarPageInner() {
                 value={customerSearch}
                 onChange={(e) => setCustomerSearch(e.target.value)}
               />
-              {/* Always rendered, at a fixed size, so the popup doesn't grow
-                  or shrink as you type or as results come back — only what's
-                  inside it changes. */}
-              <div className="service-search-results">
-                {customerSearch.trim().length === 0 ? (
-                  <p className="search-hint">Type a name, email or phone to search.</p>
-                ) : customerSearch.trim().length < 2 ? (
-                  <p className="search-hint">Keep typing — at least 2 characters.</p>
-                ) : customerSearchLoading ? (
-                  <p className="search-hint">Searching…</p>
-                ) : customerSearchResults.length === 0 ? (
-                  <p className="search-hint">No matching customers.</p>
-                ) : (
-                  customerSearchResults.map((c) => (
-                    <button
-                      type="button"
-                      key={c.id}
-                      className="service-search-result"
-                      onClick={() => {
-                        setCustomerId(c.id);
-                        setSelectedCustomerName(customerFullName(c));
-                        setSelectedCustomerPhone(c.phone ?? "");
-                        setCustomerSearch("");
-                        setCustomerSearchResults([]);
-                      }}
-                    >
-                      {customerFullName(c)}
-                      {c.phone && <span style={{ color: "#888" }}> · {c.phone}</span>}
-                    </button>
-                  ))
-                )}
-              </div>
+              {customerSearch.trim().length > 0 && customerSearch.trim().length < 2 && (
+                <p className="search-hint" style={{ margin: "4px 2px 0" }}>
+                  Keep typing — at least 2 characters.
+                </p>
+              )}
+              {customerSearch.trim().length >= 2 && (
+                <div className="service-search-results">
+                  {customerSearchLoading ? (
+                    <p className="search-hint">Searching…</p>
+                  ) : customerSearchResults.length === 0 ? (
+                    <p className="search-hint">No matching customers.</p>
+                  ) : (
+                    customerSearchResults.map((c) => (
+                      <button
+                        type="button"
+                        key={c.id}
+                        className="service-search-result"
+                        onClick={() => {
+                          setCustomerId(c.id);
+                          setSelectedCustomerName(customerFullName(c));
+                          setSelectedCustomerPhone(c.phone ?? "");
+                          setCustomerSearch("");
+                          setCustomerSearchResults([]);
+                        }}
+                      >
+                        {customerFullName(c)}
+                        {c.phone && <span style={{ color: "#888" }}> · {c.phone}</span>}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1296,36 +1298,35 @@ function CalendarPageInner() {
               value={serviceSearch}
               onChange={(e) => setServiceSearch(e.target.value)}
             />
-            {/* Always rendered, at a fixed size (scrolling internally if
-                there's more than fits) — see the customer search box above
-                for why. */}
-            <div className="service-search-results">
-              {searchResults.length === 0 ? (
-                <p className="search-hint">No matching services.</p>
-              ) : (
-                groupedSearchResults.map((group) => (
-                  <div key={group.category}>
-                    <div className="service-group-header">{group.category}</div>
-                    {group.items.map((sv) => (
-                      <button
-                        type="button"
-                        key={sv.id}
-                        className="service-search-result"
-                        onClick={() => handleAddService(sv.id)}
-                      >
-                        <span
-                          className="service-color-dot"
-                          style={{ background: getCategoryColor(sv.category) }}
-                        />
-                        <span>
-                          {sv.name} ({sv.duration_minutes}m)
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ))
-              )}
-            </div>
+            {(serviceSearch.length > 0 || availableToAdd.length <= 8) && (
+              <div className="service-search-results">
+                {searchResults.length === 0 ? (
+                  <p className="search-hint">No matching services.</p>
+                ) : (
+                  groupedSearchResults.map((group) => (
+                    <div key={group.category}>
+                      <div className="service-group-header">{group.category}</div>
+                      {group.items.map((sv) => (
+                        <button
+                          type="button"
+                          key={sv.id}
+                          className="service-search-result"
+                          onClick={() => handleAddService(sv.id)}
+                        >
+                          <span
+                            className="service-color-dot"
+                            style={{ background: getCategoryColor(sv.category) }}
+                          />
+                          <span>
+                            {sv.name} ({sv.duration_minutes}m)
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           {totalMinutes > 0 && (
@@ -1503,7 +1504,11 @@ function CalendarPageInner() {
         </div>
 
         {formOpen && (
-          <Modal title={editingId ? "Edit appointment" : "New appointment"} onClose={closeForm}>
+          <Modal
+            title={editingId ? "Edit appointment" : "New appointment"}
+            onClose={closeForm}
+            className="appointment-modal"
+          >
             {appointmentForm}
           </Modal>
         )}
