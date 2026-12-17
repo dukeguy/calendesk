@@ -40,12 +40,19 @@ const ZOOM_LEVELS = [60, 30, 15, 10, 5];
 const DEFAULT_ZOOM_MINUTES = 30;
 
 type ViewMode = "month" | "week" | "day";
-const DEFAULT_VIEW_MODE: ViewMode = "week";
+// First-time visitors (nothing saved yet) land on Day view, so today and the
+// current-time red line are visible right away. Once someone picks a view,
+// their choice is remembered per browser (see normalizeStoredView below) and
+// takes over from this default.
+const DEFAULT_VIEW_MODE: ViewMode = "day";
 
 /** Reads an older stored value (FullCalendar view-type strings) as well as
- * the new "month"/"week"/"day" values, so nobody's remembered view breaks. */
+ * the new "month"/"week"/"day" values, so nobody's remembered view breaks.
+ * Only a genuinely missing/unrecognized value falls back to the default —
+ * an explicitly-saved "week" (or "day") must keep meaning what it says. */
 function normalizeStoredView(stored: string | null): ViewMode {
   if (stored === "dayGridMonth" || stored === "month") return "month";
+  if (stored === "timeGridWeek" || stored === "week") return "week";
   if (stored === "timeGridDay" || stored === "day") return "day";
   return DEFAULT_VIEW_MODE;
 }
@@ -258,6 +265,24 @@ function CalendarPageInner() {
     if (viewMode === "week") return;
     calendarRef.current?.getApi().gotoDate(currentDate);
   }, [currentDate, viewMode]);
+
+  // Scroll the page itself so the current time is in view in Day view.
+  // FullCalendar's own `scrollTime` only scrolls an internal scroll
+  // container, which doesn't exist here (height="auto" renders the whole
+  // 07:00–21:00 grid with no internal scrollbar — the page scrolls
+  // instead), so it has no effect on its own. Scroll manually to the red
+  // "now" line when today is showing, or to the matching time slot
+  // otherwise, after FullCalendar has had a moment to render/re-render.
+  useEffect(() => {
+    if (!prefsReady || viewMode !== "day") return;
+    const timer = setTimeout(() => {
+      const nowLine = document.querySelector(".fc-timegrid-now-indicator-line");
+      const target =
+        nowLine ?? document.querySelector(`.fc-timegrid-slot-lane[data-time="${initialScrollTime()}"]`);
+      target?.scrollIntoView({ block: "center" });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [prefsReady, viewMode, currentDate, zoomMinutes]);
 
   function changeView(mode: ViewMode) {
     setViewMode(mode);
