@@ -13,6 +13,12 @@ import CategoryBadge from "@/components/CategoryBadge";
 import { supabase, Staff, Customer, Service } from "@/lib/supabaseClient";
 import { CATEGORIES, getCategoryColor, getCategoryTextColor } from "@/lib/categories";
 
+type ServiceRef = {
+  id: string;
+  name: string;
+  category: string | null;
+};
+
 type AppointmentRow = {
   id: string;
   staff_id: string | null;
@@ -24,6 +30,7 @@ type AppointmentRow = {
   customers: { full_name: string } | null;
   appointment_services: {
     service_id: string;
+    position: number | null;
     services: { name: string; category: string | null; duration_minutes: number } | null;
   }[];
 };
@@ -73,12 +80,15 @@ function CalendarPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Form state, shared between "new appointment" and "edit appointment" modals
+  // Form state, shared between "new appointment" and "edit appointment" modals.
+  // serviceIds is ORDERED — the order the user arranges them in is the order
+  // they're stored and shown in on the calendar.
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
+  const [serviceToAdd, setServiceToAdd] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
@@ -99,7 +109,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, services:service_id(name,category,duration_minutes))"
+        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
       );
 
     if (error) {
@@ -111,28 +121,40 @@ function CalendarPageInner() {
 
     setEvents(
       rows.map((row) => {
-        const links = row.appointment_services ?? [];
-        const serviceNames = links.map((l) => l.services?.name).filter(Boolean) as string[];
-        const serviceIdList = links.map((l) => l.service_id);
-        // Color comes from the first selected service's category, so one
-        // consistent color still applies even with several services booked.
-        const primaryCategory = links[0]?.services?.category ?? null;
+        const links = [...(row.appointment_services ?? [])].sort(
+          (a, b) => (a.position ?? 0) - (b.position ?? 0)
+        );
+        const orderedServices: ServiceRef[] = links
+          .filter((l) => l.services)
+          .map((l) => ({
+            id: l.service_id,
+            name: l.services!.name,
+            category: l.services!.category,
+          }));
+        const serviceIdList = orderedServices.map((s) => s.id);
+        // The whole event's accent color follows the FIRST service in the
+        // list, but each service also gets its own colored tag in the
+        // event body (see renderEventContent) so every service's own color
+        // shows, not just one.
+        const primaryCategory = orderedServices[0]?.category ?? null;
 
         return {
           id: row.id,
-          title: [row.customers?.full_name, serviceNames.join(", ")].filter(Boolean).join(" — "),
+          title: [row.customers?.full_name, orderedServices.map((s) => s.name).join(", ")]
+            .filter(Boolean)
+            .join(" — "),
           start: row.start_time,
           end: row.end_time,
-          backgroundColor: getCategoryColor(primaryCategory),
+          backgroundColor: "#ffffff",
           borderColor: getCategoryColor(primaryCategory),
-          textColor: getCategoryTextColor(primaryCategory),
+          textColor: "#1a1a1a",
           extendedProps: {
             staffId: row.staff_id,
             customerId: row.customer_id,
             serviceIds: serviceIdList,
             notes: row.notes,
             customerName: row.customers?.full_name ?? "",
-            serviceNames,
+            services: orderedServices,
             staffName: row.staff?.full_name ?? "",
           },
         };
@@ -152,11 +174,19 @@ function CalendarPageInner() {
     }, 0);
   }
 
+  function recomputeEnd(ids: string[], startValue: string) {
+    const total = totalDurationFor(ids);
+    if (startValue && total > 0) {
+      setEnd(addMinutesToLocalValue(startValue, total));
+    }
+  }
+
   function resetForm() {
     setEditingId(null);
     setStaffId("");
     setCustomerId("");
     setServiceIds([]);
+    setServiceToAdd("");
     setStart("");
     setEnd("");
     setError(null);
@@ -172,7 +202,7 @@ function CalendarPageInner() {
     if (initialStart) {
       const startValue = toLocalInputValue(initialStart);
       setStart(startValue);
-      setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until services are picked
+      setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until services are added
     }
     setFormOpen(true);
   }
@@ -189,6 +219,7 @@ function CalendarPageInner() {
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setServiceIds(props.serviceIds ?? []);
+    setServiceToAdd("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
     setEnd(ev.end ? toLocalInputValue(ev.end) : "");
     setError(null);
@@ -211,21 +242,32 @@ function CalendarPageInner() {
     }
   }
 
-  function handleToggleService(id: string) {
-    setServiceIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      if (start) {
-        const total = totalDurationFor(next);
-        if (total > 0) setEnd(addMinutesToLocalValue(start, total));
-      }
-      return next;
-    });
+  function handleAddService() {
+    if (!serviceToAdd) return;
+    const next = [...serviceIds, serviceToAdd];
+    setServiceIds(next);
+    setServiceToAdd("");
+    recomputeEnd(next, start);
+  }
+
+  function handleRemoveService(index: number) {
+    const next = serviceIds.filter((_, i) => i !== index);
+    setServiceIds(next);
+    recomputeEnd(next, start);
+  }
+
+  function handleMoveService(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= serviceIds.length) return;
+    const next = [...serviceIds];
+    [next[index], next[target]] = [next[target], next[index]];
+    setServiceIds(next);
+    // Order doesn't change total duration, so no need to recompute end.
   }
 
   function handleStartChange(newStart: string) {
     setStart(newStart);
-    const total = totalDurationFor(serviceIds);
-    if (total > 0) setEnd(addMinutesToLocalValue(newStart, total));
+    recomputeEnd(serviceIds, newStart);
   }
 
   async function handleSave(e: FormEvent) {
@@ -252,7 +294,7 @@ function CalendarPageInner() {
         setError(error.message);
         return;
       }
-      // Replace the existing service links with whatever is currently checked.
+      // Replace the existing service links with the current list + order.
       const { error: delError } = await supabase
         .from("appointment_services")
         .delete()
@@ -275,9 +317,13 @@ function CalendarPageInner() {
     }
 
     if (serviceIds.length > 0 && appointmentId) {
-      const { error: linkError } = await supabase
-        .from("appointment_services")
-        .insert(serviceIds.map((service_id) => ({ appointment_id: appointmentId, service_id })));
+      const { error: linkError } = await supabase.from("appointment_services").insert(
+        serviceIds.map((service_id, position) => ({
+          appointment_id: appointmentId,
+          service_id,
+          position,
+        }))
+      );
       if (linkError) {
         setError(linkError.message);
         return;
@@ -338,7 +384,7 @@ function CalendarPageInner() {
   function renderEventContent(arg: EventContentArg) {
     const props = arg.event.extendedProps as {
       customerName?: string;
-      serviceNames?: string[];
+      services?: ServiceRef[];
       staffName?: string;
     };
 
@@ -346,14 +392,27 @@ function CalendarPageInner() {
       <div className="fc-event-custom">
         <div className="fc-event-custom-time">{arg.timeText}</div>
         <div className="fc-event-custom-name">{props.customerName || "No customer"}</div>
-        <div className="fc-event-custom-service">
-          {[(props.serviceNames ?? []).join(", "), props.staffName].filter(Boolean).join(" · ")}
+        <div className="fc-event-custom-chips">
+          {(props.services ?? []).map((svc, i) => (
+            <span
+              key={svc.id + i}
+              className="fc-service-chip"
+              style={{
+                background: getCategoryColor(svc.category),
+                color: getCategoryTextColor(svc.category),
+              }}
+            >
+              {svc.name}
+            </span>
+          ))}
         </div>
+        {props.staffName && <div className="fc-event-custom-staff">{props.staffName}</div>}
       </div>
     );
   }
 
   const totalMinutes = totalDurationFor(serviceIds);
+  const availableToAdd = services.filter((s) => !serviceIds.includes(s.id));
 
   const appointmentForm = (
     <form onSubmit={handleSave}>
@@ -380,32 +439,87 @@ function CalendarPageInner() {
             ))}
           </select>
         </div>
+
         <div className="field" style={{ gridColumn: "1 / -1" }}>
-          <label>Services (select one or more)</label>
-          <div className="service-checklist">
-            {services.map((sv) => (
-              <label key={sv.id} className="service-checklist-item">
-                <input
-                  type="checkbox"
-                  checked={serviceIds.includes(sv.id)}
-                  onChange={() => handleToggleService(sv.id)}
-                />
-                <span>
+          <label>Services</label>
+
+          {serviceIds.length > 0 && (
+            <div className="service-order-list">
+              {serviceIds.map((id, index) => {
+                const svc = services.find((s) => s.id === id);
+                if (!svc) return null;
+                return (
+                  <div key={id} className="service-order-item">
+                    <span
+                      className="service-color-dot"
+                      style={{ background: getCategoryColor(svc.category) }}
+                    />
+                    <span className="service-order-name">
+                      {svc.name} ({svc.duration_minutes}m)
+                    </span>
+                    <div className="service-order-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveService(index, -1)}
+                        disabled={index === 0}
+                        title="Move up"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveService(index, 1)}
+                        disabled={index === serviceIds.length - 1}
+                        title="Move down"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveService(index)}
+                        title="Remove"
+                        style={{ color: "#c0392b" }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <select
+              value={serviceToAdd}
+              onChange={(e) => setServiceToAdd(e.target.value)}
+              style={{ flex: 1 }}
+            >
+              <option value="">— choose a service —</option>
+              {availableToAdd.map((sv) => (
+                <option key={sv.id} value={sv.id}>
                   {sv.name} ({sv.duration_minutes}m)
                   {sv.category ? ` — ${sv.category}` : ""}
-                </span>
-              </label>
-            ))}
-            {services.length === 0 && (
-              <p style={{ fontSize: 13, color: "#888", margin: 0 }}>No services yet.</p>
-            )}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="primary"
+              onClick={handleAddService}
+              disabled={!serviceToAdd}
+            >
+              Add service
+            </button>
           </div>
+
           {totalMinutes > 0 && (
             <p style={{ fontSize: 12, color: "#666", marginTop: 6 }}>
               Total duration: {totalMinutes} min (end time auto-set)
             </p>
           )}
         </div>
+
         <div className="field">
           <label>Start</label>
           <input

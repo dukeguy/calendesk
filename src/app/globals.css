@@ -184,24 +184,75 @@ button.primary:disabled {
   margin: 10px 0;
 }
 
-.service-checklist {
-  max-height: 180px;
-  overflow-y: auto;
+.service-order-list {
   border: 1px solid #ddd;
   border-radius: 6px;
-  padding: 6px 10px;
+  overflow: hidden;
 }
 
-.service-checklist-item {
+.service-order-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid #eee;
   font-size: 14px;
-  font-weight: 400;
-  cursor: pointer;
 }
 
-.service-checklist-item input {
-  width: auto;
+.service-order-item:last-child {
+  border-bottom: none;
+}
+
+.service-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.service-order-name {
+  flex: 1;
+}
+
+.service-order-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.service-order-actions button {
+  border: 1px solid #ddd;
+  background: #fff;
+  border-radius: 4px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.service-order-actions button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.fc-event-custom-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.fc-service-chip {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.fc-event-custom-staff {
+  font-size: 10px;
+  color: #666;
+  margin-top: 2px;
 }

@@ -23,6 +23,9 @@ already includes both):
    — lets one appointment have several services instead of just one (moves
    `appointments.service_id` into a new `appointment_services` table and
    drops the old column).
+3. [`supabase/migrations/003_appointment_services_position.sql`](./supabase/migrations/003_appointment_services_position.sql)
+   — adds an order/position to each appointment's services, so you can
+   arrange them and the order sticks.
 
 ## One-time setup
 
@@ -55,13 +58,14 @@ connected (which it already is).
 ## What's here
 
 - `/calendar` — the main view: a FullCalendar week/day/month calendar.
-  Double-click a time slot (or the "New appointment" button) opens a popup to
-  book: pick staff, customer, one or more services, and a start time — the
-  end time is set automatically from the combined duration of the services
-  you tick. Click an existing appointment to edit or delete it. Drag an
+  Double-click a time slot (or the "New appointment" button) opens a popup
+  to book: pick staff, customer, add one or more services one at a time
+  (reorder or remove them with the arrows/× on each row), and a start time —
+  the end time is set automatically from the combined duration of every
+  service added. Click an existing appointment to edit or delete it. Drag an
   appointment to reschedule it, or drag its edge to resize the duration.
-  Each appointment's background color comes from its (first) service's
-  category.
+  Each service shows as its own colored tag (by category) inside the
+  appointment, in the order you arranged them.
 - `/staff`, `/customers`, `/services` — simple list + add-new forms for the
   three reference tables appointments link to.
 - `/login` — staff sign-in (Supabase Auth, email + password).
