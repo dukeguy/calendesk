@@ -29,6 +29,7 @@ import {
   addDays,
   formatTimeLabel,
   getEffectiveShift,
+  isWeeklyScheduledWorking,
   startOfWeek,
 } from "@/lib/shifts";
 
@@ -672,12 +673,53 @@ function CalendarPageInner() {
     recomputeEnd(serviceIds, newStart);
   }
 
+  // Returns a confirmation message if the chosen staff member isn't
+  // scheduled to work at this time (per their shift for that date,
+  // overrides included) — null if there's nothing to warn about (no staff
+  // picked, or the time is within their hours).
+  function workingHoursWarning(): string | null {
+    if (!staffId || !start || !end) return null;
+    const member = staff.find((s) => s.id === staffId);
+    if (!member) return null;
+
+    const apptDate = new Date(start);
+    const shift = getEffectiveShift(member, apptDate, weeklyShifts, overrides);
+    const dayLabel = apptDate.toLocaleDateString("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+
+    if (!shift.working) {
+      return `${member.full_name} isn't scheduled to work on ${dayLabel}. Book this appointment anyway?`;
+    }
+
+    const timeOfDay = (value: string) => value.slice(11, 16); // "YYYY-MM-DDTHH:MM" -> "HH:MM"
+    const apptStart = timeOfDay(start);
+    const apptEnd = timeOfDay(end);
+    const shiftStart = shift.start.slice(0, 5);
+    const shiftEnd = shift.end.slice(0, 5);
+
+    if (apptStart < shiftStart || apptEnd > shiftEnd) {
+      return `This is outside ${member.full_name}'s working hours on ${dayLabel} (${formatTimeLabel(
+        shift.start
+      )}–${formatTimeLabel(shift.end)}). Book this appointment anyway?`;
+    }
+
+    return null;
+  }
+
   function handleSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
     if (!start || !end) {
       setError("Start and end time are required.");
+      return;
+    }
+
+    const warning = workingHoursWarning();
+    if (warning && !confirm(warning)) {
       return;
     }
 
@@ -949,11 +991,19 @@ function CalendarPageInner() {
   // anyone with a booking that day even if their shift isn't (or isn't yet)
   // set up — so a booking never silently disappears for lack of a column —
   // plus an "Unassigned" column if any booking has no staff member set.
+  // Someone who's normally scheduled (per their weekly hours) but has a
+  // one-off override excluding them today keeps their column too, greyed
+  // out, rather than vanishing for the day.
   const dayResources = useMemo(() => {
     const realStaff = staff.filter((s) => s.role !== "kiosk");
     const onShiftIds = new Set(
       realStaff
         .filter((s) => getEffectiveShift(s, currentDate, weeklyShifts, overrides).working)
+        .map((s) => s.id)
+    );
+    const weeklyScheduledIds = new Set(
+      realStaff
+        .filter((s) => isWeeklyScheduledWorking(s, currentDate, weeklyShifts))
         .map((s) => s.id)
     );
     const appointmentStaffIds = new Set<string>();
@@ -966,10 +1016,14 @@ function CalendarPageInner() {
     });
 
     const resources = realStaff
-      .filter((s) => onShiftIds.has(s.id) || appointmentStaffIds.has(s.id))
-      .map((s) => ({ id: s.id, title: s.full_name }));
+      .filter((s) => onShiftIds.has(s.id) || weeklyScheduledIds.has(s.id) || appointmentStaffIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        title: s.full_name + (!onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) ? " (Off today)" : ""),
+        extendedProps: { offToday: !onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) },
+      }));
 
-    if (hasUnassigned) resources.push({ id: "unassigned", title: "Unassigned" });
+    if (hasUnassigned) resources.push({ id: "unassigned", title: "Unassigned", extendedProps: { offToday: false } });
 
     return resources;
   }, [staff, weeklyShifts, overrides, events, currentDate]);
@@ -988,10 +1042,19 @@ function CalendarPageInner() {
     const realStaff = staff.filter((s) => s.role !== "kiosk");
     const weekEndExclusive = addDays(weekStart, 7);
 
-    const onShiftAnyDay = new Set(
+    // "Scheduled anywhere this week" includes someone whose only working
+    // day(s) this week happen to be overridden off (e.g. a whole week of
+    // holiday) — their row stays, with each overridden day's cell showing
+    // "Off" (see the Week grid render below), rather than the row itself
+    // disappearing.
+    const scheduledAnyDay = new Set(
       realStaff
         .filter((s) =>
-          weekDays.some((d) => getEffectiveShift(s, d, weeklyShifts, overrides).working)
+          weekDays.some(
+            (d) =>
+              getEffectiveShift(s, d, weeklyShifts, overrides).working ||
+              isWeeklyScheduledWorking(s, d, weeklyShifts)
+          )
         )
         .map((s) => s.id)
     );
@@ -1007,7 +1070,7 @@ function CalendarPageInner() {
       else hasUnassignedAppt = true;
     });
 
-    let rows = realStaff.filter((s) => onShiftAnyDay.has(s.id) || hasAppointmentIds.has(s.id));
+    let rows = realStaff.filter((s) => scheduledAnyDay.has(s.id) || hasAppointmentIds.has(s.id));
     if (rows.length === 0) rows = realStaff;
 
     return { rows, hasUnassignedAppt };
@@ -1643,6 +1706,16 @@ function CalendarPageInner() {
               initialDate={currentDate}
               headerToolbar={false}
               resources={viewMode === "day" ? dayResources : undefined}
+              resourceLabelClassNames={(arg) =>
+                (arg.resource.extendedProps as { offToday?: boolean }).offToday
+                  ? ["resource-off-today"]
+                  : []
+              }
+              resourceLaneClassNames={(arg) =>
+                (arg.resource.extendedProps as { offToday?: boolean }).offToday
+                  ? ["resource-off-today"]
+                  : []
+              }
               dateClick={handleDateClick}
               events={events}
               eventClick={openEditForm}

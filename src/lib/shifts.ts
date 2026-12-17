@@ -111,3 +111,26 @@ export function getEffectiveShift(
 
   return { working: false, source: "none" };
 }
+
+/**
+ * Whether the RECURRING weekly schedule alone (ignoring any one-off
+ * override) has this staff member working on `date`. Used to tell "not
+ * normally scheduled today" apart from "normally scheduled, but a one-off
+ * override is excluding them today" — the calendar keeps the latter visible
+ * (greyed out) rather than hiding them, since they're still regularly on
+ * shift, just not this particular day.
+ */
+export function isWeeklyScheduledWorking(
+  staffMember: Pick<Staff, "id" | "shift_cycle_weeks" | "shift_cycle_anchor">,
+  date: Date,
+  weeklyShifts: WeeklyShift[]
+): boolean {
+  const cycleWeek = cycleWeekForDate(
+    date,
+    staffMember.shift_cycle_weeks ?? 1,
+    staffMember.shift_cycle_anchor ?? isoDate(startOfWeek(date))
+  );
+  return weeklyShifts.some(
+    (w) => w.staff_id === staffMember.id && w.cycle_week === cycleWeek && w.day_of_week === date.getDay()
+  );
+}

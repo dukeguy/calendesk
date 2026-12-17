@@ -131,15 +131,19 @@ connected (which it already is).
   - **Week** — staff as rows, days of the week as columns; each cell lists
     that staff member's bookings for the day (click one to edit), shows
     their shift hours (or "Off"), and has a "+ Add" button to book them in
-    for that day. Rows shown are whoever's on shift or has a booking that
-    week — this falls back to showing every staff member if shifts haven't
-    been set up yet, so the grid is never blank.
+    for that day. Rows shown are whoever's scheduled (or has a booking)
+    somewhere that week — this falls back to showing every staff member if
+    shifts haven't been set up yet, so the grid is never blank. A day that's
+    normally worked but excluded by a one-off override just shows "Off" for
+    that cell; the row itself isn't affected.
   - **Day** — one column per staff member who's on shift that day (plus
     anyone with a booking that day even without a shift set, and an
     "Unassigned" column for bookings with no staff member), each a normal
     time-grid column you can drag/resize within. Has its own zoom control
     (down to 5-minute increments). Clicking inside a staff member's column
-    defaults a new booking to them.
+    defaults a new booking to them. Someone who's normally scheduled that
+    day but is excluded by a one-off override keeps their column too —
+    labeled "(Off today)" and greyed out — rather than disappearing.
 
     These per-staff columns use FullCalendar's "Resource Time Grid" feature,
     which is part of FullCalendar Premium/Scheduler — a paid add-on for
@@ -161,7 +165,10 @@ connected (which it already is).
   you want for this specific booking — that order is just for this
   appointment and doesn't affect the Services page or other bookings. The
   end time is set automatically from the combined duration of every service
-  added. Click an existing appointment to edit or delete it. Drag an
+  added. Saving a booking that falls outside the chosen staff member's
+  working hours for that day (not scheduled at all, or outside their shift
+  times, overrides included) asks you to confirm before it saves. Click an
+  existing appointment to edit or delete it. Drag an
   appointment to reschedule it, or drag its edge to resize the duration.
   Each service shows as its own colored tag (by category) inside the
   appointment, in the order you set. Your chosen Month/Week/Day view and

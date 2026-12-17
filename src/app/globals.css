@@ -467,3 +467,21 @@ button.active-view {
 .calendar-compact .fc-resource-timeline-divider {
   width: 2px;
 }
+
+/* Day view: a staff member who's normally scheduled but has a one-off
+   override excluding them today — column stays, greyed out rather than
+   hidden, so it's clear they're just off today, not unscheduled. */
+.fc .resource-off-today {
+  opacity: 0.55;
+  background: repeating-linear-gradient(
+    135deg,
+    #f3f3f3,
+    #f3f3f3 8px,
+    #eaeaea 8px,
+    #eaeaea 16px
+  );
+}
+
+.fc th.resource-off-today {
+  background: #f0f0f0;
+}
