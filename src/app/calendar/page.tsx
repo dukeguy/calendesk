@@ -13,7 +13,6 @@ import CategoryBadge from "@/components/CategoryBadge";
 import { supabase, Staff, Customer, Service, customerFullName } from "@/lib/supabaseClient";
 import {
   CATEGORIES,
-  categoryRank,
   getCategoryColor,
   getCategoryTextColor,
   groupByCategory,
@@ -36,11 +35,11 @@ type AppointmentRow = {
   customers: { first_name: string; last_name: string | null } | null;
   appointment_services: {
     service_id: string;
+    position: number | null;
     services: {
       name: string;
       category: string | null;
       duration_minutes: number;
-      position: number | null;
     } | null;
   }[];
 };
@@ -102,6 +101,7 @@ function CalendarPageInner() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [draggedServiceId, setDraggedServiceId] = useState<string | null>(null);
 
   const lastClickRef = useRef<{ time: number; dateStr: string } | null>(null);
 
@@ -120,7 +120,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(first_name,last_name), appointment_services(service_id, services:service_id(name,category,duration_minutes,position))"
+        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(first_name,last_name), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
       );
 
     if (error) {
@@ -132,15 +132,11 @@ function CalendarPageInner() {
 
     setEvents(
       rows.map((row) => {
-        // Services always display grouped by category first, then by each
-        // service's own order within that category (set on the Services
-        // page) — not a custom per-booking order.
-        const links = [...(row.appointment_services ?? [])].sort((a, b) => {
-          const rankA = categoryRank(a.services?.category);
-          const rankB = categoryRank(b.services?.category);
-          if (rankA !== rankB) return rankA - rankB;
-          return (a.services?.position ?? 0) - (b.services?.position ?? 0);
-        });
+        // Each booking keeps its own free-form service order (set by
+        // dragging in the booking form), independent of category.
+        const links = [...(row.appointment_services ?? [])].sort(
+          (a, b) => (a.position ?? 0) - (b.position ?? 0)
+        );
         const orderedServices: ServiceRef[] = links
           .filter((l) => l.services)
           .map((l) => ({
@@ -277,6 +273,21 @@ function CalendarPageInner() {
     recomputeEnd(next, start);
   }
 
+  // Free drag-to-reorder of this booking's own services — order is specific
+  // to this appointment and not tied to category or the Services page order.
+  function handleServiceDrop(targetId: string) {
+    const sourceId = draggedServiceId;
+    setDraggedServiceId(null);
+    if (!sourceId || sourceId === targetId) return;
+    const fromIndex = serviceIds.indexOf(sourceId);
+    const toIndex = serviceIds.indexOf(targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+    const next = [...serviceIds];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    setServiceIds(next);
+  }
+
   function handleStartChange(newStart: string) {
     setStart(newStart);
     recomputeEnd(serviceIds, newStart);
@@ -329,11 +340,15 @@ function CalendarPageInner() {
     }
 
     if (serviceIds.length > 0 && appointmentId) {
-      // Display order is derived from category + the Services page's order,
-      // not stored per booking.
-      const { error: linkError } = await supabase
-        .from("appointment_services")
-        .insert(serviceIds.map((service_id) => ({ appointment_id: appointmentId, service_id })));
+      // Each service keeps the position it was dragged to in the booking
+      // form, so this appointment's own order is preserved.
+      const { error: linkError } = await supabase.from("appointment_services").insert(
+        serviceIds.map((service_id, position) => ({
+          appointment_id: appointmentId,
+          service_id,
+          position,
+        }))
+      );
       if (linkError) {
         setError(linkError.message);
         return;
@@ -431,7 +446,6 @@ function CalendarPageInner() {
   const selectedServiceObjects = serviceIds
     .map((id) => services.find((s) => s.id === id))
     .filter((s): s is Service => Boolean(s));
-  const groupedSelected = groupByCategory(selectedServiceObjects);
 
   const selectedCustomer = customers.find((c) => c.id === customerId) || null;
   const customerSearchResults = customers.filter((c) =>
@@ -504,44 +518,55 @@ function CalendarPageInner() {
         <div className="field" style={{ gridColumn: "1 / -1" }}>
           <label>Services</label>
 
-          {groupedSelected.length > 0 && (
-            <div className="service-order-list">
-              {groupedSelected.map((group) => (
-                <div key={group.category}>
-                  <div className="service-group-header">{group.category}</div>
-                  {group.items.map((svc) => {
-                    const index = serviceIds.indexOf(svc.id);
-                    return (
-                      <div key={svc.id} className="service-order-item">
-                        <span
-                          className="service-color-dot"
-                          style={{ background: getCategoryColor(svc.category) }}
-                        />
-                        <span className="service-order-name">
-                          {svc.name} ({svc.duration_minutes}m)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveService(index)}
-                          title="Remove"
-                          style={{
-                            color: "#c0392b",
-                            border: "1px solid #ddd",
-                            background: "#fff",
-                            borderRadius: 4,
-                            width: 26,
-                            height: 26,
-                            cursor: "pointer",
-                          }}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+          {selectedServiceObjects.length > 0 && (
+            <div className="service-drag-list" style={{ border: "1px solid #ddd", borderRadius: 6 }}>
+              {selectedServiceObjects.map((svc) => {
+                const index = serviceIds.indexOf(svc.id);
+                return (
+                  <div
+                    key={svc.id}
+                    className={
+                      "service-drag-row" + (draggedServiceId === svc.id ? " dragging" : "")
+                    }
+                    draggable
+                    onDragStart={() => setDraggedServiceId(svc.id)}
+                    onDragEnd={() => setDraggedServiceId(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleServiceDrop(svc.id)}
+                  >
+                    <span className="drag-handle">⠿</span>
+                    <span
+                      className="service-color-dot"
+                      style={{ background: getCategoryColor(svc.category) }}
+                    />
+                    <span className="service-order-name">
+                      {svc.name} ({svc.duration_minutes}m)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveService(index)}
+                      title="Remove"
+                      style={{
+                        color: "#c0392b",
+                        border: "1px solid #ddd",
+                        background: "#fff",
+                        borderRadius: 4,
+                        width: 26,
+                        height: 26,
+                        cursor: "pointer",
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
             </div>
+          )}
+          {selectedServiceObjects.length > 1 && (
+            <p style={{ fontSize: 12, color: "#888", marginTop: 4 }}>
+              Drag ⠿ to reorder how these show on this booking.
+            </p>
           )}
 
           <div style={{ position: "relative", marginTop: 8 }}>

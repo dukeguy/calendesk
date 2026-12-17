@@ -65,13 +65,16 @@ connected (which it already is).
 - `/calendar` — the main view: a FullCalendar week/day/month calendar.
   Double-click a time slot (or the "New appointment" button) opens a popup
   to book: search and pick a customer (type to filter by first + last name),
-  pick staff, search and add one or more services (type to filter, click a
-  result to add it, × to remove) — services are shown grouped by category,
-  in the order set on the Services page — and a start time; the end time is
-  set automatically from the combined duration of every service added.
-  Click an existing appointment to edit or delete it. Drag an appointment to
-  reschedule it, or drag its edge to resize the duration. Each service shows
-  as its own colored tag (by category) inside the appointment.
+  pick staff, search and add one or more services (type to filter — results
+  are grouped by category to make them easy to find — click a result to add
+  it), then drag the services you've added (⠿ handle) into whatever order
+  you want for this specific booking — that order is just for this
+  appointment and doesn't affect the Services page or other bookings. The
+  end time is set automatically from the combined duration of every service
+  added. Click an existing appointment to edit or delete it. Drag an
+  appointment to reschedule it, or drag its edge to resize the duration.
+  Each service shows as its own colored tag (by category) inside the
+  appointment, in the order you set.
 - `/staff` — simple list + add-new form.
 - `/customers` — list + add-new form, with separate First Name / Last Name
   fields.
