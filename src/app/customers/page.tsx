@@ -70,10 +70,28 @@ function CustomersPageInner() {
     if (search) {
       // Over 3,000 customers is too many to filter client-side, so this is
       // matched in the database instead.
-      const term = `%${search.replace(/[%_]/g, "\\$&")}%`;
-      query = query.or(
-        `first_name.ilike.${term},last_name.ilike.${term},email.ilike.${term},phone.ilike.${term}`
-      );
+      const esc = (s: string) => `%${s.replace(/[%_]/g, "\\$&")}%`;
+      const term = esc(search);
+
+      // Plain per-field matching alone misses a full-name search like
+      // "Jane Smith" — neither first_name nor last_name holds that whole
+      // string on its own. Also check first+last (either order) across the
+      // search's two words, so a full-name search actually finds them.
+      const orParts = [
+        `first_name.ilike.${term}`,
+        `last_name.ilike.${term}`,
+        `email.ilike.${term}`,
+        `phone.ilike.${term}`,
+      ];
+      const words = search.split(/\s+/).filter(Boolean);
+      if (words.length > 1) {
+        const first = esc(words[0]);
+        const rest = esc(words.slice(1).join(" "));
+        orParts.push(`and(first_name.ilike.${first},last_name.ilike.${rest})`);
+        orParts.push(`and(first_name.ilike.${rest},last_name.ilike.${first})`);
+      }
+
+      query = query.or(orParts.join(","));
     }
 
     const from = page * PAGE_SIZE;

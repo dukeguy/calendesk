@@ -493,13 +493,32 @@ function CalendarPageInner() {
 
     setCustomerSearchLoading(true);
     const timer = setTimeout(async () => {
-      const escaped = `%${term.replace(/[%_]/g, "\\$&")}%`;
+      const esc = (s: string) => `%${s.replace(/[%_]/g, "\\$&")}%`;
+      const escapedTerm = esc(term);
+
+      // Plain per-field matching handles a single word (or an exact email
+      // or phone) fine, but "Jane Smith" won't match first_name OR
+      // last_name on its own — neither column holds the full string. Also
+      // check first+last (in either order) across the two words, so a
+      // full-name search actually finds the person.
+      const orParts = [
+        `first_name.ilike.${escapedTerm}`,
+        `last_name.ilike.${escapedTerm}`,
+        `email.ilike.${escapedTerm}`,
+        `phone.ilike.${escapedTerm}`,
+      ];
+      const words = term.split(/\s+/).filter(Boolean);
+      if (words.length > 1) {
+        const first = esc(words[0]);
+        const rest = esc(words.slice(1).join(" "));
+        orParts.push(`and(first_name.ilike.${first},last_name.ilike.${rest})`);
+        orParts.push(`and(first_name.ilike.${rest},last_name.ilike.${first})`);
+      }
+
       const { data } = await supabase
         .from("customers")
         .select("*")
-        .or(
-          `first_name.ilike.${escaped},last_name.ilike.${escaped},email.ilike.${escaped},phone.ilike.${escaped}`
-        )
+        .or(orParts.join(","))
         .order("first_name")
         .limit(20);
       setCustomerSearchResults(data ?? []);
