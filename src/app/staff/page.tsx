@@ -32,7 +32,8 @@ function Modal({
 function StaffPageInner() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addOpen, setAddOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -58,7 +59,32 @@ function StaffPageInner() {
     load();
   }, []);
 
-  async function handleAdd(e: FormEvent) {
+  function openAddForm() {
+    setEditingId(null);
+    setFullName("");
+    setEmail("");
+    setPhone("");
+    setPin("");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function openEditForm(s: Staff) {
+    setEditingId(s.id);
+    setFullName(s.full_name);
+    setEmail(s.email ?? "");
+    setPhone(s.phone ?? "");
+    setPin(s.pin ?? "");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+  }
+
+  async function handleSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -67,12 +93,16 @@ function StaffPageInner() {
       return;
     }
 
-    const { error } = await supabase.from("staff").insert({
+    const payload = {
       full_name: fullName,
       email: email || null,
       phone: phone || null,
       pin: pin || null,
-    });
+    };
+
+    const { error } = editingId
+      ? await supabase.from("staff").update(payload).eq("id", editingId)
+      : await supabase.from("staff").insert(payload);
 
     if (error) {
       setError(
@@ -83,11 +113,7 @@ function StaffPageInner() {
       return;
     }
 
-    setFullName("");
-    setEmail("");
-    setPhone("");
-    setPin("");
-    setAddOpen(false);
+    closeForm();
     load();
   }
 
@@ -143,7 +169,7 @@ function StaffPageInner() {
       <div className="page">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Staff</h1>
-          <button className="primary" onClick={() => setAddOpen(true)}>
+          <button className="primary" onClick={openAddForm}>
             Add staff member
           </button>
         </div>
@@ -158,9 +184,12 @@ function StaffPageInner() {
           </p>
         )}
 
-        {addOpen && (
-          <Modal title="Add staff member" onClose={() => setAddOpen(false)}>
-            <form onSubmit={handleAdd}>
+        {formOpen && (
+          <Modal
+            title={editingId ? "Edit staff member" : "Add staff member"}
+            onClose={closeForm}
+          >
+            <form onSubmit={handleSave}>
               <div className="field">
                 <label>Full name</label>
                 <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
@@ -186,9 +215,9 @@ function StaffPageInner() {
               </div>
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="submit" className="primary">
-                  Add
+                  {editingId ? "Save changes" : "Add"}
                 </button>
-                <button type="button" onClick={() => setAddOpen(false)}>
+                <button type="button" onClick={closeForm}>
                   Cancel
                 </button>
               </div>
@@ -247,8 +276,13 @@ function StaffPageInner() {
                         </div>
                       )}
                     </td>
-                    <td>
-                      <button onClick={() => handleDelete(s.id)}>Remove</button>
+                    <td style={{ display: "flex", gap: 6 }}>
+                      <button type="button" onClick={() => openEditForm(s)}>
+                        Edit
+                      </button>
+                      <button type="button" onClick={() => handleDelete(s.id)}>
+                        Remove
+                      </button>
                     </td>
                   </tr>
                 ))}
