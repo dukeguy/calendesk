@@ -235,6 +235,36 @@ button.primary:disabled {
   cursor: default;
 }
 
+.service-search-results {
+  margin-top: 6px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.service-search-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fff;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.service-search-result:last-child {
+  border-bottom: none;
+}
+
+.service-search-result:hover {
+  background: #f5f7fb;
+}
+
 .fc-event-custom-chips {
   display: flex;
   flex-wrap: wrap;

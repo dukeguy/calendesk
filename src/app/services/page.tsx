@@ -21,7 +21,7 @@ function ServicesPageInner() {
     const { data, error } = await supabase
       .from("services")
       .select("*")
-      .order("name", { ascending: true });
+      .order("position", { ascending: true });
     if (error) setError(error.message);
     else setServices(data ?? []);
     setLoading(false);
@@ -35,11 +35,15 @@ function ServicesPageInner() {
     e.preventDefault();
     setError(null);
 
+    const nextPosition =
+      services.length > 0 ? Math.max(...services.map((s) => s.position ?? 0)) + 1 : 0;
+
     const { error } = await supabase.from("services").insert({
       name,
       duration_minutes: Number(duration) || 30,
       price: price ? Number(price) : null,
       category: category || null,
+      position: nextPosition,
     });
 
     if (error) {
@@ -61,11 +65,36 @@ function ServicesPageInner() {
     else load();
   }
 
+  async function handleMove(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= services.length) return;
+
+    const a = services[index];
+    const b = services[target];
+
+    // Swap their stored positions, then reload so the list (and every
+    // booking screen, which displays services in this same order) reflects it.
+    const [{ error: errA }, { error: errB }] = await Promise.all([
+      supabase.from("services").update({ position: b.position }).eq("id", a.id),
+      supabase.from("services").update({ position: a.position }).eq("id", b.id),
+    ]);
+
+    if (errA || errB) {
+      setError((errA ?? errB)!.message);
+      return;
+    }
+
+    load();
+  }
+
   return (
     <>
       <NavBar />
       <div className="page">
         <h1>Services</h1>
+        <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
+          The order below is the order services appear in when booking an appointment.
+        </p>
 
         <form onSubmit={handleAdd} className="card">
           <h3 style={{ marginTop: 0 }}>Add service</h3>
@@ -120,6 +149,7 @@ function ServicesPageInner() {
             <table>
               <thead>
                 <tr>
+                  <th style={{ width: 70 }}>Order</th>
                   <th>Name</th>
                   <th>Category</th>
                   <th>Duration</th>
@@ -128,8 +158,26 @@ function ServicesPageInner() {
                 </tr>
               </thead>
               <tbody>
-                {services.map((s) => (
+                {services.map((s, index) => (
                   <tr key={s.id}>
+                    <td>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          onClick={() => handleMove(index, -1)}
+                          disabled={index === 0}
+                          title="Move up"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          onClick={() => handleMove(index, 1)}
+                          disabled={index === services.length - 1}
+                          title="Move down"
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    </td>
                     <td>{s.name}</td>
                     <td>
                       <CategoryBadge category={s.category} />

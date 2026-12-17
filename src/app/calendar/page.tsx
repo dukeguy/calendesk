@@ -30,8 +30,12 @@ type AppointmentRow = {
   customers: { full_name: string } | null;
   appointment_services: {
     service_id: string;
-    position: number | null;
-    services: { name: string; category: string | null; duration_minutes: number } | null;
+    services: {
+      name: string;
+      category: string | null;
+      duration_minutes: number;
+      position: number | null;
+    } | null;
   }[];
 };
 
@@ -88,7 +92,7 @@ function CalendarPageInner() {
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
-  const [serviceToAdd, setServiceToAdd] = useState("");
+  const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
@@ -98,7 +102,7 @@ function CalendarPageInner() {
     const [s, c, sv] = await Promise.all([
       supabase.from("staff").select("*").order("full_name"),
       supabase.from("customers").select("*").order("full_name"),
-      supabase.from("services").select("*").order("name"),
+      supabase.from("services").select("*").order("position", { ascending: true }),
     ]);
     setStaff(s.data ?? []);
     setCustomers(c.data ?? []);
@@ -109,7 +113,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
+        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, services:service_id(name,category,duration_minutes,position))"
       );
 
     if (error) {
@@ -121,8 +125,10 @@ function CalendarPageInner() {
 
     setEvents(
       rows.map((row) => {
+        // Services always display in the order set on the Services page
+        // (services.position), not a per-booking custom order.
         const links = [...(row.appointment_services ?? [])].sort(
-          (a, b) => (a.position ?? 0) - (b.position ?? 0)
+          (a, b) => (a.services?.position ?? 0) - (b.services?.position ?? 0)
         );
         const orderedServices: ServiceRef[] = links
           .filter((l) => l.services)
@@ -186,7 +192,7 @@ function CalendarPageInner() {
     setStaffId("");
     setCustomerId("");
     setServiceIds([]);
-    setServiceToAdd("");
+    setServiceSearch("");
     setStart("");
     setEnd("");
     setError(null);
@@ -219,7 +225,7 @@ function CalendarPageInner() {
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setServiceIds(props.serviceIds ?? []);
-    setServiceToAdd("");
+    setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
     setEnd(ev.end ? toLocalInputValue(ev.end) : "");
     setError(null);
@@ -242,11 +248,11 @@ function CalendarPageInner() {
     }
   }
 
-  function handleAddService() {
-    if (!serviceToAdd) return;
-    const next = [...serviceIds, serviceToAdd];
+  function handleAddService(id: string) {
+    if (!id || serviceIds.includes(id)) return;
+    const next = [...serviceIds, id];
     setServiceIds(next);
-    setServiceToAdd("");
+    setServiceSearch("");
     recomputeEnd(next, start);
   }
 
@@ -254,15 +260,6 @@ function CalendarPageInner() {
     const next = serviceIds.filter((_, i) => i !== index);
     setServiceIds(next);
     recomputeEnd(next, start);
-  }
-
-  function handleMoveService(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= serviceIds.length) return;
-    const next = [...serviceIds];
-    [next[index], next[target]] = [next[target], next[index]];
-    setServiceIds(next);
-    // Order doesn't change total duration, so no need to recompute end.
   }
 
   function handleStartChange(newStart: string) {
@@ -317,13 +314,11 @@ function CalendarPageInner() {
     }
 
     if (serviceIds.length > 0 && appointmentId) {
-      const { error: linkError } = await supabase.from("appointment_services").insert(
-        serviceIds.map((service_id, position) => ({
-          appointment_id: appointmentId,
-          service_id,
-          position,
-        }))
-      );
+      // Display order comes from the Services page's order (services.position),
+      // not from the order services were added here, so no position to store.
+      const { error: linkError } = await supabase
+        .from("appointment_services")
+        .insert(serviceIds.map((service_id) => ({ appointment_id: appointmentId, service_id })));
       if (linkError) {
         setError(linkError.message);
         return;
@@ -413,6 +408,9 @@ function CalendarPageInner() {
 
   const totalMinutes = totalDurationFor(serviceIds);
   const availableToAdd = services.filter((s) => !serviceIds.includes(s.id));
+  const searchResults = availableToAdd.filter((s) =>
+    s.name.toLowerCase().includes(serviceSearch.trim().toLowerCase())
+  );
 
   const appointmentForm = (
     <form onSubmit={handleSave}>
@@ -457,60 +455,61 @@ function CalendarPageInner() {
                     <span className="service-order-name">
                       {svc.name} ({svc.duration_minutes}m)
                     </span>
-                    <div className="service-order-actions">
-                      <button
-                        type="button"
-                        onClick={() => handleMoveService(index, -1)}
-                        disabled={index === 0}
-                        title="Move up"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveService(index, 1)}
-                        disabled={index === serviceIds.length - 1}
-                        title="Move down"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveService(index)}
-                        title="Remove"
-                        style={{ color: "#c0392b" }}
-                      >
-                        ×
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveService(index)}
+                      title="Remove"
+                      style={{
+                        color: "#c0392b",
+                        border: "1px solid #ddd",
+                        background: "#fff",
+                        borderRadius: 4,
+                        width: 26,
+                        height: 26,
+                        cursor: "pointer",
+                      }}
+                    >
+                      ×
+                    </button>
                   </div>
                 );
               })}
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <select
-              value={serviceToAdd}
-              onChange={(e) => setServiceToAdd(e.target.value)}
-              style={{ flex: 1 }}
-            >
-              <option value="">— choose a service —</option>
-              {availableToAdd.map((sv) => (
-                <option key={sv.id} value={sv.id}>
-                  {sv.name} ({sv.duration_minutes}m)
-                  {sv.category ? ` — ${sv.category}` : ""}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="primary"
-              onClick={handleAddService}
-              disabled={!serviceToAdd}
-            >
-              Add service
-            </button>
+          <div style={{ position: "relative", marginTop: 8 }}>
+            <input
+              type="text"
+              placeholder="Search services to add…"
+              value={serviceSearch}
+              onChange={(e) => setServiceSearch(e.target.value)}
+            />
+            {(serviceSearch.length > 0 || availableToAdd.length <= 8) && (
+              <div className="service-search-results">
+                {searchResults.length === 0 && (
+                  <p style={{ fontSize: 13, color: "#888", margin: "6px 10px" }}>
+                    No matching services.
+                  </p>
+                )}
+                {searchResults.map((sv) => (
+                  <button
+                    type="button"
+                    key={sv.id}
+                    className="service-search-result"
+                    onClick={() => handleAddService(sv.id)}
+                  >
+                    <span
+                      className="service-color-dot"
+                      style={{ background: getCategoryColor(sv.category) }}
+                    />
+                    <span>
+                      {sv.name} ({sv.duration_minutes}m)
+                      {sv.category ? ` — ${sv.category}` : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {totalMinutes > 0 && (

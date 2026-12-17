@@ -26,6 +26,7 @@ create table if not exists services (
   name text not null,
   duration_minutes int not null default 30,
   price numeric(10, 2),
+  position int not null default 0,
   category text check (
     category in (
       'Nails',
@@ -48,12 +49,12 @@ create table if not exists appointments (
   created_at timestamptz not null default now()
 );
 
--- An appointment can have one or more services booked on it, in a chosen
--- order (position) for display.
+-- An appointment can have one or more services booked on it. Display order
+-- follows services.position (set on the Services page), not anything
+-- stored per-booking.
 create table if not exists appointment_services (
   appointment_id uuid not null references appointments (id) on delete cascade,
   service_id uuid not null references services (id) on delete cascade,
-  position int not null default 0,
   primary key (appointment_id, service_id)
 );
 

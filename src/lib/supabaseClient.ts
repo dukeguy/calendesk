@@ -38,6 +38,7 @@ export type Service = {
   duration_minutes: number;
   price: number | null;
   category: string | null;
+  position: number;
   created_at: string;
 };
 

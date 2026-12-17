@@ -24,8 +24,11 @@ already includes both):
    `appointments.service_id` into a new `appointment_services` table and
    drops the old column).
 3. [`supabase/migrations/003_appointment_services_position.sql`](./supabase/migrations/003_appointment_services_position.sql)
-   — adds an order/position to each appointment's services, so you can
-   arrange them and the order sticks.
+   — adds a `position` column to `appointment_services` (superseded by
+   migration 004 below — harmless to run, no longer used for ordering).
+4. [`supabase/migrations/004_services_position.sql`](./supabase/migrations/004_services_position.sql)
+   — adds a master display order to `services`, reorderable from the
+   Services page. Bookings show each appointment's services in this order.
 
 ## One-time setup
 
@@ -59,15 +62,17 @@ connected (which it already is).
 
 - `/calendar` — the main view: a FullCalendar week/day/month calendar.
   Double-click a time slot (or the "New appointment" button) opens a popup
-  to book: pick staff, customer, add one or more services one at a time
-  (reorder or remove them with the arrows/× on each row), and a start time —
-  the end time is set automatically from the combined duration of every
-  service added. Click an existing appointment to edit or delete it. Drag an
+  to book: pick staff, customer, search and add one or more services (type
+  to filter, click a result to add it, × to remove), and a start time — the
+  end time is set automatically from the combined duration of every service
+  added. Click an existing appointment to edit or delete it. Drag an
   appointment to reschedule it, or drag its edge to resize the duration.
   Each service shows as its own colored tag (by category) inside the
-  appointment, in the order you arranged them.
-- `/staff`, `/customers`, `/services` — simple list + add-new forms for the
-  three reference tables appointments link to.
+  appointment, in the order set on the Services page.
+- `/staff`, `/customers` — simple list + add-new forms.
+- `/services` — list + add-new form, plus ↑/↓ buttons to set the master
+  order services appear in everywhere (the add-service search results, and
+  the order services are displayed within a booking).
 - `/login` — staff sign-in (Supabase Auth, email + password).
 
 ## Natural next steps
