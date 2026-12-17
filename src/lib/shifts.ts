@@ -1,4 +1,4 @@
-import { ShiftOverride, WeeklyShift } from "@/lib/supabaseClient";
+import { ShiftOverride, Staff, WeeklyShift } from "@/lib/supabaseClient";
 
 export const DAY_NAMES = [
   "Sunday",
@@ -45,19 +45,44 @@ export type EffectiveShift =
   | { working: true; start: string; end: string; source: "override" | "weekly" }
   | { working: false; source: "override" | "weekly" | "none" };
 
+export const CYCLE_LENGTHS = [1, 2, 3, 4];
+
+/** Full weeks between two Sunday-aligned dates (can be negative). */
+function weeksBetween(aSunday: Date, bSunday: Date): number {
+  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
+  return Math.round((bSunday.getTime() - aSunday.getTime()) / msPerWeek);
+}
+
+/**
+ * Which week of a rotation `date` falls in — always 0 for a plain weekly
+ * schedule (cycleWeeks <= 1). Weeks are counted from the Sunday of
+ * `anchorDate` (the week an admin marks as "week 1"), wrapping every
+ * `cycleWeeks` weeks, and can run backwards for a date before the anchor.
+ */
+export function cycleWeekForDate(date: Date, cycleWeeks: number, anchorDate: string): number {
+  if (cycleWeeks <= 1) return 0;
+  const anchorSunday = startOfWeek(new Date(anchorDate + "T00:00:00"));
+  const thisSunday = startOfWeek(date);
+  const diff = weeksBetween(anchorSunday, thisSunday);
+  return ((diff % cycleWeeks) + cycleWeeks) % cycleWeeks;
+}
+
 /**
  * Works out whether a staff member is on shift on a given date, and their
  * hours if so. A one-off override (add or off) for that date always wins
  * over the recurring weekly schedule; if more than one override matches the
  * same date (shouldn't normally happen), the most recently created one wins.
+ * The recurring schedule itself can rotate over 1–4 weeks (staff.shift_cycle_weeks),
+ * counted from staff.shift_cycle_anchor.
  */
 export function getEffectiveShift(
-  staffId: string,
+  staffMember: Pick<Staff, "id" | "shift_cycle_weeks" | "shift_cycle_anchor">,
   date: Date,
   weeklyShifts: WeeklyShift[],
   overrides: ShiftOverride[]
 ): EffectiveShift {
   const iso = isoDate(date);
+  const staffId = staffMember.id;
 
   const matchingOverrides = overrides
     .filter((o) => o.staff_id === staffId && o.start_date <= iso && o.end_date >= iso)
@@ -71,8 +96,14 @@ export function getEffectiveShift(
     return { working: true, start: o.start_time!, end: o.end_time!, source: "override" };
   }
 
+  const cycleWeek = cycleWeekForDate(
+    date,
+    staffMember.shift_cycle_weeks ?? 1,
+    staffMember.shift_cycle_anchor ?? isoDate(startOfWeek(date))
+  );
+
   const weekly = weeklyShifts.find(
-    (w) => w.staff_id === staffId && w.day_of_week === date.getDay()
+    (w) => w.staff_id === staffId && w.cycle_week === cycleWeek && w.day_of_week === date.getDay()
   );
   if (weekly) {
     return { working: true, start: weekly.start_time, end: weekly.end_time, source: "weekly" };

@@ -729,7 +729,7 @@ function CalendarPageInner() {
     const realStaff = staff.filter((s) => s.role !== "kiosk");
     const onShiftIds = new Set(
       realStaff
-        .filter((s) => getEffectiveShift(s.id, currentDate, weeklyShifts, overrides).working)
+        .filter((s) => getEffectiveShift(s, currentDate, weeklyShifts, overrides).working)
         .map((s) => s.id)
     );
     const appointmentStaffIds = new Set<string>();
@@ -767,7 +767,7 @@ function CalendarPageInner() {
     const onShiftAnyDay = new Set(
       realStaff
         .filter((s) =>
-          weekDays.some((d) => getEffectiveShift(s.id, d, weeklyShifts, overrides).working)
+          weekDays.some((d) => getEffectiveShift(s, d, weeklyShifts, overrides).working)
         )
         .map((s) => s.id)
     );
@@ -1151,7 +1151,7 @@ function CalendarPageInner() {
                         {s.full_name}
                       </td>
                       {weekDays.map((day) => {
-                        const shift = getEffectiveShift(s.id, day, weeklyShifts, overrides);
+                        const shift = getEffectiveShift(s, day, weeklyShifts, overrides);
                         const dayEvents = eventsForStaffOnDay(s.id, day);
                         return (
                           <td

@@ -55,6 +55,9 @@ already includes both):
 11. [`supabase/migrations/012_staff_none_role.sql`](./supabase/migrations/012_staff_none_role.sql)
     — adds a fourth role, `none` (see "Access levels" below), and closes off
     customers, appointments and shift data to anyone set to it.
+12. [`supabase/migrations/013_staff_shift_rotation.sql`](./supabase/migrations/013_staff_shift_rotation.sql)
+    — lets a staff member's weekly schedule rotate over up to 4 weeks
+    instead of always being the same every week (see `/shifts` below).
 
 ## Access levels
 
@@ -145,7 +148,12 @@ connected (which it already is).
   appointment, in the order you set. Your chosen Month/Week/Day view and
   Day-view zoom level are remembered per browser.
 - `/shifts` (admin only) — set each staff member's normal weekly hours (a
-  day-by-day start/end time, or "Off"), and add one-off exceptions over a
+  day-by-day start/end time, or "Off"). Their schedule can repeat weekly, or
+  rotate over 2, 3 or 4 weeks — pick a rotation length and a "Week 1 starts
+  on" date, then fill in each week's hours on its own tab (switching
+  rotation length keeps whatever you'd already entered, trimming or adding
+  blank weeks as needed). The weekly schedule table always shows whichever
+  week of the rotation is current today. Also add one-off exceptions over a
   date range: "Add" extra working dates (even on a normally-off day) or
   "Off" to mark dates as not working (holiday, sick, etc.) — either
   overrides the weekly schedule for those dates. This is what decides who's

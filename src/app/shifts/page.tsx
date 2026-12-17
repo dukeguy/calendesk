@@ -5,7 +5,14 @@ import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Staff, WeeklyShift, ShiftOverride } from "@/lib/supabaseClient";
-import { DAY_NAMES, formatTimeLabel } from "@/lib/shifts";
+import {
+  CYCLE_LENGTHS,
+  DAY_NAMES,
+  cycleWeekForDate,
+  formatTimeLabel,
+  isoDate,
+  startOfWeek,
+} from "@/lib/shifts";
 
 function Modal({
   title,
@@ -47,9 +54,32 @@ function ShiftsPageInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Weekly-schedule editor
+  // Weekly-schedule editor. weekDraftsByCycle holds one 7-day draft per week
+  // of the rotation (just one entry for a plain weekly schedule).
   const [weekFormStaffId, setWeekFormStaffId] = useState<string | null>(null);
-  const [weekDraft, setWeekDraft] = useState<DayDraft[]>(blankWeek());
+  const [cycleWeeks, setCycleWeeksState] = useState(1);
+  const [cycleAnchor, setCycleAnchor] = useState("");
+  const [weekDraftsByCycle, setWeekDraftsByCycle] = useState<DayDraft[][]>([blankWeek()]);
+  const [activeCycleTab, setActiveCycleTab] = useState(0);
+
+  function changeCycleWeeks(n: number) {
+    setCycleWeeksState(n);
+    setWeekDraftsByCycle((prev) => {
+      const next = prev.slice(0, n);
+      while (next.length < n) next.push(blankWeek());
+      return next;
+    });
+    if (activeCycleTab >= n) setActiveCycleTab(0);
+  }
+
+  function updateDay(cycleIdx: number, dayIdx: number, patch: Partial<DayDraft>) {
+    setWeekDraftsByCycle((prev) => {
+      const next = prev.map((week) => [...week]);
+      next[cycleIdx] = [...next[cycleIdx]];
+      next[cycleIdx][dayIdx] = { ...next[cycleIdx][dayIdx], ...patch };
+      return next;
+    });
+  }
 
   // One-off "add shift" form
   const [overrideFormOpen, setOverrideFormOpen] = useState(false);
@@ -81,17 +111,23 @@ function ShiftsPageInner() {
 
   function openWeekForm(s: Staff) {
     setError(null);
-    const draft = blankWeek();
+    const cw = s.shift_cycle_weeks ?? 1;
+    const drafts: DayDraft[][] = Array.from({ length: cw }, () => blankWeek());
     weeklyShifts
       .filter((w) => w.staff_id === s.id)
       .forEach((w) => {
-        draft[w.day_of_week] = {
-          working: true,
-          start: w.start_time.slice(0, 5),
-          end: w.end_time.slice(0, 5),
-        };
+        if (w.cycle_week < cw) {
+          drafts[w.cycle_week][w.day_of_week] = {
+            working: true,
+            start: w.start_time.slice(0, 5),
+            end: w.end_time.slice(0, 5),
+          };
+        }
       });
-    setWeekDraft(draft);
+    setCycleWeeksState(cw);
+    setCycleAnchor(s.shift_cycle_anchor ?? isoDate(startOfWeek(new Date())));
+    setWeekDraftsByCycle(drafts);
+    setActiveCycleTab(0);
     setWeekFormStaffId(s.id);
   }
 
@@ -104,11 +140,26 @@ function ShiftsPageInner() {
     setError(null);
     if (!weekFormStaffId) return;
 
-    for (const [i, d] of weekDraft.entries()) {
-      if (d.working && d.start >= d.end) {
-        setError(`${DAY_NAMES[i]}: end time must be after start time.`);
-        return;
+    for (const [wi, draft] of weekDraftsByCycle.entries()) {
+      for (const [i, d] of draft.entries()) {
+        if (d.working && d.start >= d.end) {
+          setError(
+            cycleWeeks > 1
+              ? `Week ${wi + 1}, ${DAY_NAMES[i]}: end time must be after start time.`
+              : `${DAY_NAMES[i]}: end time must be after start time.`
+          );
+          return;
+        }
       }
+    }
+
+    const { error: staffError } = await supabase
+      .from("staff")
+      .update({ shift_cycle_weeks: cycleWeeks, shift_cycle_anchor: cycleAnchor })
+      .eq("id", weekFormStaffId);
+    if (staffError) {
+      setError(staffError.message);
+      return;
     }
 
     const { error: delError } = await supabase
@@ -120,15 +171,18 @@ function ShiftsPageInner() {
       return;
     }
 
-    const rows = weekDraft
-      .map((d, day_of_week) => ({ ...d, day_of_week }))
-      .filter((d) => d.working)
-      .map((d) => ({
-        staff_id: weekFormStaffId,
-        day_of_week: d.day_of_week,
-        start_time: d.start,
-        end_time: d.end,
-      }));
+    const rows = weekDraftsByCycle.flatMap((draft, cycle_week) =>
+      draft
+        .map((d, day_of_week) => ({ ...d, day_of_week }))
+        .filter((d) => d.working)
+        .map((d) => ({
+          staff_id: weekFormStaffId,
+          cycle_week,
+          day_of_week: d.day_of_week,
+          start_time: d.start,
+          end_time: d.end,
+        }))
+    );
 
     if (rows.length > 0) {
       const { error: insError } = await supabase.from("staff_weekly_shifts").insert(rows);
@@ -234,7 +288,48 @@ function ShiftsPageInner() {
             onClose={closeWeekForm}
           >
             <form onSubmit={saveWeekForm}>
-              {weekDraft.map((d, i) => (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+                <div className="field">
+                  <label>Rotation</label>
+                  <select
+                    value={cycleWeeks}
+                    onChange={(e) => changeCycleWeeks(Number(e.target.value))}
+                  >
+                    {CYCLE_LENGTHS.map((n) => (
+                      <option key={n} value={n}>
+                        {n === 1 ? "Weekly (same every week)" : `Every ${n} weeks`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {cycleWeeks > 1 && (
+                  <div className="field">
+                    <label>Week 1 starts on</label>
+                    <input
+                      type="date"
+                      value={cycleAnchor}
+                      onChange={(e) => setCycleAnchor(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {cycleWeeks > 1 && (
+                <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                  {weekDraftsByCycle.map((_, wi) => (
+                    <button
+                      type="button"
+                      key={wi}
+                      className={activeCycleTab === wi ? "active-view" : undefined}
+                      onClick={() => setActiveCycleTab(wi)}
+                    >
+                      Week {wi + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {weekDraftsByCycle[activeCycleTab]?.map((d, i) => (
                 <div
                   key={i}
                   style={{
@@ -249,11 +344,7 @@ function ShiftsPageInner() {
                     <input
                       type="checkbox"
                       checked={d.working}
-                      onChange={(e) => {
-                        const next = [...weekDraft];
-                        next[i] = { ...next[i], working: e.target.checked };
-                        setWeekDraft(next);
-                      }}
+                      onChange={(e) => updateDay(activeCycleTab, i, { working: e.target.checked })}
                     />
                     {DAY_NAMES[i]}
                   </label>
@@ -262,21 +353,13 @@ function ShiftsPageInner() {
                       <input
                         type="time"
                         value={d.start}
-                        onChange={(e) => {
-                          const next = [...weekDraft];
-                          next[i] = { ...next[i], start: e.target.value };
-                          setWeekDraft(next);
-                        }}
+                        onChange={(e) => updateDay(activeCycleTab, i, { start: e.target.value })}
                       />
                       <span style={{ color: "#888" }}>to</span>
                       <input
                         type="time"
                         value={d.end}
-                        onChange={(e) => {
-                          const next = [...weekDraft];
-                          next[i] = { ...next[i], end: e.target.value };
-                          setWeekDraft(next);
-                        }}
+                        onChange={(e) => updateDay(activeCycleTab, i, { end: e.target.value })}
                       />
                     </>
                   ) : (
@@ -413,10 +496,25 @@ function ShiftsPageInner() {
             </thead>
             <tbody>
               {staff.map((s) => {
-                const rowShifts = weeklyShifts.filter((w) => w.staff_id === s.id);
+                const cw = s.shift_cycle_weeks ?? 1;
+                const currentCycleWeek = cycleWeekForDate(
+                  new Date(),
+                  cw,
+                  s.shift_cycle_anchor ?? "2024-01-07"
+                );
+                const rowShifts = weeklyShifts.filter(
+                  (w) => w.staff_id === s.id && w.cycle_week === currentCycleWeek
+                );
                 return (
                   <tr key={s.id}>
-                    <td>{s.full_name}</td>
+                    <td>
+                      {s.full_name}
+                      {cw > 1 && (
+                        <div style={{ fontSize: 11, color: "#888" }}>
+                          Every {cw} weeks — week {currentCycleWeek + 1} now
+                        </div>
+                      )}
+                    </td>
                     {DAY_NAMES.map((_, day) => {
                       const shift = rowShifts.find((w) => w.day_of_week === day);
                       return (

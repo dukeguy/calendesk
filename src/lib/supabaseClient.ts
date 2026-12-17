@@ -26,6 +26,11 @@ export type Staff = {
   user_id: string | null;
   role: StaffRole;
   created_at: string;
+  // How many weeks their weekly schedule rotates over (1 = the same every
+  // week, up to 4), and the date (a Sunday) that counts as week 1 of the
+  // rotation — see staff_weekly_shifts.cycle_week.
+  shift_cycle_weeks: number;
+  shift_cycle_anchor: string;
 };
 
 export type Customer = {
@@ -74,6 +79,9 @@ export type AppointmentService = {
 export type WeeklyShift = {
   id: string;
   staff_id: string;
+  // Which week of the staff member's rotation this row applies to: 0 for a
+  // plain weekly schedule, 0..shift_cycle_weeks-1 for a rotating one.
+  cycle_week: number;
   day_of_week: number;
   start_time: string;
   end_time: string;

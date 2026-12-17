@@ -366,7 +366,7 @@ button.primary:disabled {
   border-color: #2563eb;
 }
 
-.calendar-view-toggle button.active-view {
+button.active-view {
   background: #2563eb;
   color: #fff;
   border-color: #2563eb;

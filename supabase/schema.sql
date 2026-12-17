@@ -16,6 +16,11 @@ create table if not exists staff (
   -- save, enforced by the app and logged in kiosk_action_log. none: no
   -- access at all (temporarily disabled), enforced by the RLS policies.
   role text not null default 'staff' check (role in ('admin', 'staff', 'kiosk', 'none')),
+  -- How many weeks their weekly schedule (staff_weekly_shifts) rotates
+  -- over — 1 means the same every week — and the Sunday that counts as
+  -- week 1 of the rotation.
+  shift_cycle_weeks smallint not null default 1 check (shift_cycle_weeks between 1 and 4),
+  shift_cycle_anchor date not null default '2024-01-07',
   created_at timestamptz not null default now()
 );
 
@@ -212,12 +217,16 @@ grant select, insert on kiosk_action_log to authenticated;
 create table if not exists staff_weekly_shifts (
   id uuid primary key default gen_random_uuid(),
   staff_id uuid not null references staff (id) on delete cascade,
+  -- Which week of the staff member's rotation this row applies to (see
+  -- staff.shift_cycle_weeks/shift_cycle_anchor below) — 0 for a plain
+  -- weekly schedule, 0..shift_cycle_weeks-1 for a rotating one.
+  cycle_week smallint not null default 0 check (cycle_week between 0 and 3),
   -- 0 = Sunday … 6 = Saturday. No row for a day means not working that day.
   day_of_week smallint not null check (day_of_week between 0 and 6),
   start_time time not null,
   end_time time not null,
   created_at timestamptz not null default now(),
-  unique (staff_id, day_of_week)
+  unique (staff_id, cycle_week, day_of_week)
 );
 
 create table if not exists staff_shift_overrides (
