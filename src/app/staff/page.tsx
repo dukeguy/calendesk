@@ -121,6 +121,11 @@ function StaffPageInner() {
           (Authentication → Users → Add user), open that user, copy their <strong>User UID</strong>,
           then paste it in the "Login" column below.
         </p>
+        {error && (
+          <p className="error-text" style={{ marginTop: 0 }}>
+            {error}
+          </p>
+        )}
 
         <form onSubmit={handleAdd} className="card">
           <h3 style={{ marginTop: 0 }}>Add staff member</h3>
@@ -147,7 +152,6 @@ function StaffPageInner() {
               placeholder="e.g. 1234"
             />
           </div>
-          {error && <p className="error-text">{error}</p>}
           <button type="submit" className="primary">
             Add
           </button>
