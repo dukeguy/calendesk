@@ -1809,6 +1809,11 @@ function CalendarPageInner() {
                 initialDate={currentDate}
                 headerToolbar={false}
                 resources={viewMode === "day" ? dayResources : undefined}
+                // FullCalendar's resource plugin otherwise defaults to
+                // sorting columns alphabetically by title, overriding the
+                // staff order we hand it (set by dragging on the Staff
+                // page) — false keeps them in the array's own order.
+                resourceOrder={false}
                 resourceLabelClassNames={(arg) =>
                   (arg.resource.extendedProps as { offToday?: boolean }).offToday
                     ? ["resource-off-today"]
