@@ -280,7 +280,11 @@ button.primary:disabled {
   margin-top: 6px;
   border: 1px solid #ddd;
   border-radius: 6px;
-  max-height: 180px;
+  /* A fixed height (not max-height) so the box stays the same size as
+     results come and go while typing, instead of growing and shrinking —
+     set to the largest it was ever allowed to be, so nothing that used to
+     fit is now cramped. */
+  height: 180px;
   overflow-y: auto;
 }
 
