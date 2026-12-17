@@ -62,8 +62,16 @@ create table if not exists appointments (
   start_time timestamptz not null,
   end_time timestamptz not null,
   notes text,
+  -- recurrence_id is shared by every occurrence of the same repeating
+  -- series (null for a one-off appointment); recurrence_rule is a short
+  -- human-readable label ("Weekly", "Every 2 weeks", "Monthly") for display.
+  -- Each occurrence is its own row — there's no separate "template" row.
+  recurrence_id uuid,
+  recurrence_rule text,
   created_at timestamptz not null default now()
 );
+
+create index if not exists appointments_recurrence_id_idx on appointments (recurrence_id);
 
 -- An appointment can have one or more services booked on it, in a chosen
 -- order (position) that's specific to that booking.

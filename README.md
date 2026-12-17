@@ -58,6 +58,9 @@ already includes both):
 12. [`supabase/migrations/013_staff_shift_rotation.sql`](./supabase/migrations/013_staff_shift_rotation.sql)
     — lets a staff member's weekly schedule rotate over up to 4 weeks
     instead of always being the same every week (see `/shifts` below).
+13. [`supabase/migrations/014_appointment_recurrence.sql`](./supabase/migrations/014_appointment_recurrence.sql)
+    — lets an appointment be one occurrence of a repeating series (see
+    `/calendar` above).
 
 ## Access levels
 
@@ -147,6 +150,14 @@ connected (which it already is).
   Each service shows as its own colored tag (by category) inside the
   appointment, in the order you set. Your chosen Month/Week/Day view and
   Day-view zoom level are remembered per browser.
+
+  Ticking "Repeat this appointment" when booking (new appointments only)
+  creates a series — pick how often (weekly, every 2/3/4 weeks, or monthly)
+  and how many appointments in total — each occurrence is its own normal
+  appointment afterwards, shown with a small 🔁. Editing one occurrence only
+  changes that one; the booking popup shows a note when it's part of a
+  series. Deleting one that's part of a series asks whether to delete just
+  that occurrence or every appointment in the series.
 - `/shifts` (admin only) — set each staff member's normal weekly hours (a
   day-by-day start/end time, or "Off"). Their schedule can repeat weekly, or
   rotate over 2, 3 or 4 weeks — pick a rotation length and a "Week 1 starts
