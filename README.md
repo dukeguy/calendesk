@@ -1,4 +1,4 @@
-# Calendesk
+# CalenDesk
 
 Internal staff calendar, customer database and service database — built with Next.js and
 Supabase. No public client-facing booking page; this is a staff-only tool.

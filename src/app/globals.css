@@ -33,6 +33,19 @@ a:hover {
   font-weight: 500;
 }
 
+.navbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 16px;
+  color: #1a1a1a;
+}
+
+.navbar-brand:hover {
+  text-decoration: none;
+}
+
 .navbar-signout {
   border: 1px solid #ddd;
   background: #fff;

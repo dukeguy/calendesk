@@ -30,7 +30,11 @@ export default function LoginPage() {
 
   return (
     <div className="page" style={{ maxWidth: 360, marginTop: 80 }}>
-      <h1>Calendesk</h1>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.svg" alt="" width={32} height={32} />
+        <h1 style={{ margin: 0 }}>CalenDesk</h1>
+      </div>
       <p style={{ color: "#666", marginBottom: 20 }}>Staff sign in</p>
 
       <form onSubmit={handleSubmit} className="card">
