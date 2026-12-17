@@ -626,7 +626,15 @@ function CalendarPageInner() {
   // view's per-staff columns, a click also carries which resource (staff
   // column) it landed in, so the new booking defaults to that staff member.
   function handleDateClick(clickInfo: DateClickArg) {
-    const resourceId = (clickInfo as unknown as { resource?: { id: string } }).resource?.id;
+    const resource = (
+      clickInfo as unknown as {
+        resource?: { id: string; extendedProps?: { offToday?: boolean } };
+      }
+    ).resource;
+    // A greyed-out "(Off today)" column is shown for visibility only — it's
+    // not bookable, since the staff member isn't actually working that day.
+    if (resource?.extendedProps?.offToday) return;
+    const resourceId = resource?.id;
     openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
   }
 

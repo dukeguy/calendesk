@@ -480,6 +480,7 @@ button.active-view {
     #eaeaea 8px,
     #eaeaea 16px
   );
+  cursor: not-allowed;
 }
 
 .fc th.resource-off-today {
