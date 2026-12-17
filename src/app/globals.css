@@ -278,6 +278,8 @@ button.primary:disabled {
   border-bottom: 1px solid #eee;
   cursor: grab;
   background: #fff;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .service-drag-row:last-child {

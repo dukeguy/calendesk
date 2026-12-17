@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, FormEvent } from "react";
+import { useEffect, useRef, useState, FormEvent, DragEvent } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -69,7 +69,15 @@ function Modal({
 }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-box"
+        onClick={(e) => e.stopPropagation()}
+        // Safety net: a drop that lands slightly outside a row's exact
+        // bounds would otherwise fall through to the browser's default
+        // drag-and-drop handling, which can scroll/jump the page around.
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => e.preventDefault()}
+      >
         <div className="modal-header">
           <h3 style={{ margin: 0 }}>{title}</h3>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
@@ -271,6 +279,15 @@ function CalendarPageInner() {
     const next = serviceIds.filter((_, i) => i !== index);
     setServiceIds(next);
     recomputeEnd(next, start);
+  }
+
+  // Setting explicit drag data keeps the browser treating this as a proper
+  // element drag — without it some browsers fall back to things like native
+  // text-selection dragging, which can make the page jump/scroll around.
+  function handleServiceDragStart(e: DragEvent, id: string) {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+    setDraggedServiceId(id);
   }
 
   // Free drag-to-reorder of this booking's own services — order is specific
@@ -529,10 +546,13 @@ function CalendarPageInner() {
                       "service-drag-row" + (draggedServiceId === svc.id ? " dragging" : "")
                     }
                     draggable
-                    onDragStart={() => setDraggedServiceId(svc.id)}
+                    onDragStart={(e) => handleServiceDragStart(e, svc.id)}
                     onDragEnd={() => setDraggedServiceId(null)}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => handleServiceDrop(svc.id)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleServiceDrop(svc.id);
+                    }}
                   >
                     <span className="drag-handle">⠿</span>
                     <span

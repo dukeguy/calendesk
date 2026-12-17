@@ -1,15 +1,40 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, FormEvent, DragEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Service } from "@/lib/supabaseClient";
 import { CATEGORIES, groupByCategory } from "@/lib/categories";
 import CategoryBadge from "@/components/CategoryBadge";
 
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 style={{ margin: 0 }}>{title}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function ServicesPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
+  const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState("");
   const [duration, setDuration] = useState("30");
   const [price, setPrice] = useState("");
@@ -58,6 +83,7 @@ function ServicesPageInner() {
     setDuration("30");
     setPrice("");
     setCategory("");
+    setAddOpen(false);
     load();
   }
 
@@ -66,6 +92,16 @@ function ServicesPageInner() {
     const { error } = await supabase.from("services").delete().eq("id", id);
     if (error) setError(error.message);
     else load();
+  }
+
+  function handleDragStart(e: DragEvent, id: string) {
+    // Explicitly set drag data — without this, some browsers don't treat
+    // the gesture as a proper element drag and fall back to things like
+    // native text-selection dragging, which is what was causing the page
+    // to jump around while reordering.
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+    setDraggedId(id);
   }
 
   async function handleDrop(targetId: string) {
@@ -110,56 +146,76 @@ function ServicesPageInner() {
   return (
     <>
       <NavBar />
-      <div className="page">
-        <h1>Services</h1>
+      <div
+        className="page"
+        // Safety net: without this, dropping slightly outside a row's exact
+        // bounds falls through to the browser's default drag-and-drop
+        // handling, which can scroll/jump the page around.
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => e.preventDefault()}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h1>Services</h1>
+          <button className="primary" onClick={() => setAddOpen(true)}>
+            Add service
+          </button>
+        </div>
         <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
           Drag a service up or down to reorder it within its category. This is the order it
           appears in when booking an appointment.
         </p>
 
-        <form onSubmit={handleAdd} className="card">
-          <h3 style={{ marginTop: 0 }}>Add service</h3>
-          <div className="field">
-            <label>Name</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label>Category</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} required>
-              <option value="">— select —</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label>Duration (minutes)</label>
-            <input
-              type="number"
-              min={5}
-              step={5}
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label>Price</label>
-            <input
-              type="number"
-              min={0}
-              step={0.01}
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-            />
-          </div>
-          {error && <p className="error-text">{error}</p>}
-          <button type="submit" className="primary">
-            Add
-          </button>
-        </form>
+        {addOpen && (
+          <Modal title="Add service" onClose={() => setAddOpen(false)}>
+            <form onSubmit={handleAdd}>
+              <div className="field">
+                <label>Name</label>
+                <input value={name} onChange={(e) => setName(e.target.value)} required />
+              </div>
+              <div className="field">
+                <label>Category</label>
+                <select value={category} onChange={(e) => setCategory(e.target.value)} required>
+                  <option value="">— select —</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Duration (minutes)</label>
+                <input
+                  type="number"
+                  min={5}
+                  step={5}
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Price</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                />
+              </div>
+              {error && <p className="error-text">{error}</p>}
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="submit" className="primary">
+                  Add
+                </button>
+                <button type="button" onClick={() => setAddOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
 
         {loading ? (
           <div className="card">
@@ -181,10 +237,13 @@ function ServicesPageInner() {
                     key={s.id}
                     className={`service-drag-row${draggedId === s.id ? " dragging" : ""}`}
                     draggable
-                    onDragStart={() => setDraggedId(s.id)}
+                    onDragStart={(e) => handleDragStart(e, s.id)}
                     onDragEnd={() => setDraggedId(null)}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => handleDrop(s.id)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDrop(s.id);
+                    }}
                   >
                     <span className="drag-handle" title="Drag to reorder">
                       ⠿
@@ -193,7 +252,9 @@ function ServicesPageInner() {
                       {s.name} — {s.duration_minutes} min
                       {s.price != null ? ` — £${s.price}` : ""}
                     </span>
-                    <button onClick={() => handleDelete(s.id)}>Remove</button>
+                    <button type="button" onClick={() => handleDelete(s.id)}>
+                      Remove
+                    </button>
                   </div>
                 ))}
               </div>
