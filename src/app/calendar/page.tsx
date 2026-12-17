@@ -1,25 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState, FormEvent, DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, FormEvent, DragEvent } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import type {
-  EventClickArg,
-  EventInput,
-  EventDropArg,
-  EventContentArg,
-  DatesSetArg,
-} from "@fullcalendar/core";
+import resourcePlugin from "@fullcalendar/resource";
+import resourceTimeGridPlugin from "@fullcalendar/resource-timegrid";
+import type { EventClickArg, EventInput, EventDropArg, EventContentArg } from "@fullcalendar/core";
 import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import PinConfirmModal from "@/components/PinConfirmModal";
-import { supabase, Staff, Customer, Service, customerFullName } from "@/lib/supabaseClient";
+import {
+  supabase,
+  Staff,
+  Customer,
+  Service,
+  WeeklyShift,
+  ShiftOverride,
+  customerFullName,
+} from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/categories";
+import {
+  DAY_NAMES_SHORT,
+  addDays,
+  formatTimeLabel,
+  getEffectiveShift,
+  startOfWeek,
+} from "@/lib/shifts";
 
 // Zoom levels, in minutes per grid slot — larger is more "zoomed out" (more
 // time fits on screen), smaller is more "zoomed in" (finer detail, taller
@@ -27,7 +38,17 @@ import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/c
 // always lines up with the grid.
 const ZOOM_LEVELS = [60, 30, 15, 10, 5];
 const DEFAULT_ZOOM_MINUTES = 30;
-const DEFAULT_CALENDAR_VIEW = "timeGridWeek";
+
+type ViewMode = "month" | "week" | "day";
+const DEFAULT_VIEW_MODE: ViewMode = "week";
+
+/** Reads an older stored value (FullCalendar view-type strings) as well as
+ * the new "month"/"week"/"day" values, so nobody's remembered view breaks. */
+function normalizeStoredView(stored: string | null): ViewMode {
+  if (stored === "dayGridMonth" || stored === "month") return "month";
+  if (stored === "timeGridDay" || stored === "day") return "day";
+  return DEFAULT_VIEW_MODE;
+}
 
 // The visible time range in day/week view — keep in sync with slotMinTime /
 // slotMaxTime on <FullCalendar> below.
@@ -92,6 +113,19 @@ function addMinutesToLocalValue(value: string, minutes: number): string {
   return toLocalInputValue(d);
 }
 
+function isSameLocalDate(iso: string, date: Date): boolean {
+  const d = new Date(iso);
+  return (
+    d.getFullYear() === date.getFullYear() &&
+    d.getMonth() === date.getMonth() &&
+    d.getDate() === date.getDate()
+  );
+}
+
+function isWithinInclusive(date: Date, start: Date, endExclusive: Date): boolean {
+  return date >= start && date < endExclusive;
+}
+
 function Modal({
   title,
   onClose,
@@ -129,33 +163,87 @@ function CalendarPageInner() {
   const [events, setEvents] = useState<EventInput[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [weeklyShifts, setWeeklyShifts] = useState<WeeklyShift[]>([]);
+  const [overrides, setOverrides] = useState<ShiftOverride[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
   // confirm whichever of those two actions was just requested.
   const [pinFor, setPinFor] = useState<"save" | "delete" | null>(null);
 
   // Zoom level (grid minutes per slot) and the current month/week/day view,
-  // remembered per browser. Rendering of FullCalendar itself is held back
-  // (via `prefsReady`) until these are read from localStorage, so it opens
+  // remembered per browser. Rendering of the calendar is held back (via
+  // `prefsReady`) until these are read from localStorage, so it opens
   // directly in the remembered zoom/view instead of flashing the default
-  // first.
+  // first. `currentDate` is the anchor date for whichever view is showing —
+  // it always starts on today (see the Calendar's "focus on today" note
+  // below) and moves only via the Prev/Next/Today controls.
   const [zoomMinutes, setZoomMinutes] = useState(DEFAULT_ZOOM_MINUTES);
-  const [calendarView, setCalendarView] = useState(DEFAULT_CALENDAR_VIEW);
+  const [viewMode, setViewMode] = useState<ViewMode>(DEFAULT_VIEW_MODE);
+  const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [prefsReady, setPrefsReady] = useState(false);
+  const calendarRef = useRef<FullCalendar>(null);
 
   useEffect(() => {
     const storedZoom = Number(localStorage.getItem(ZOOM_STORAGE_KEY));
     if (ZOOM_LEVELS.includes(storedZoom)) setZoomMinutes(storedZoom);
 
-    const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
-    if (storedView) setCalendarView(storedView);
+    setViewMode(normalizeStoredView(localStorage.getItem(VIEW_STORAGE_KEY)));
 
     setPrefsReady(true);
   }, []);
 
-  function handleDatesSet(arg: DatesSetArg) {
-    setCalendarView(arg.view.type);
-    localStorage.setItem(VIEW_STORAGE_KEY, arg.view.type);
+  // Keep FullCalendar (month/day views) pointed at `currentDate` whenever it
+  // changes via the Prev/Next/Today controls below. Switching between month
+  // and day re-mounts <FullCalendar> (it's keyed on viewMode), which picks up
+  // currentDate as its initialDate; this effect handles same-view moves.
+  useEffect(() => {
+    if (viewMode === "week") return;
+    calendarRef.current?.getApi().gotoDate(currentDate);
+  }, [currentDate, viewMode]);
+
+  function changeView(mode: ViewMode) {
+    setViewMode(mode);
+    localStorage.setItem(VIEW_STORAGE_KEY, mode);
+  }
+
+  function shiftCurrentDate(direction: 1 | -1) {
+    setCurrentDate((d) => {
+      const next = new Date(d);
+      if (viewMode === "month") next.setMonth(next.getMonth() + direction);
+      else if (viewMode === "week") next.setDate(next.getDate() + direction * 7);
+      else next.setDate(next.getDate() + direction);
+      return next;
+    });
+  }
+
+  function goToday() {
+    setCurrentDate(new Date());
+  }
+
+  function viewTitle(): string {
+    if (viewMode === "month") {
+      return currentDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    }
+    if (viewMode === "day") {
+      return currentDate.toLocaleDateString("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    }
+    const weekStart = startOfWeek(currentDate);
+    const weekEnd = addDays(weekStart, 6);
+    const startLabel = weekStart.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: weekStart.getMonth() === weekEnd.getMonth() ? undefined : "short",
+    });
+    const endLabel = weekEnd.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+    return `${startLabel} – ${endLabel}`;
   }
 
   function zoomIn() {
@@ -199,12 +287,16 @@ function CalendarPageInner() {
   const lastClickRef = useRef<{ time: number; dateStr: string } | null>(null);
 
   async function loadReferenceData() {
-    const [s, sv] = await Promise.all([
+    const [s, sv, w, o] = await Promise.all([
       supabase.from("staff").select("*").order("full_name"),
       supabase.from("services").select("*").order("position", { ascending: true }),
+      supabase.from("staff_weekly_shifts").select("*"),
+      supabase.from("staff_shift_overrides").select("*"),
     ]);
     setStaff(s.data ?? []);
     setServices(sv.data ?? []);
+    setWeeklyShifts(w.data ?? []);
+    setOverrides(o.data ?? []);
   }
 
   async function loadAppointments() {
@@ -251,6 +343,9 @@ function CalendarPageInner() {
             .join(" — "),
           start: row.start_time,
           end: row.end_time,
+          // Used only by the Day view's per-staff resource columns — ignored
+          // by the Month view and the custom Week grid.
+          resourceId: row.staff_id ?? "unassigned",
           backgroundColor: "#ffffff",
           borderColor: getCategoryColor(primaryCategory),
           textColor: "#1a1a1a",
@@ -335,18 +430,26 @@ function CalendarPageInner() {
     resetForm();
   }
 
-  function openNewForm(initialStart?: Date) {
+  function openNewForm(initialStart?: Date, initialStaffId?: string) {
     resetForm();
     if (initialStart) {
       const startValue = toLocalInputValue(initialStart);
       setStart(startValue);
       setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until services are added
     }
+    if (initialStaffId) setStaffId(initialStaffId);
     setFormOpen(true);
   }
 
-  function openEditForm(click: EventClickArg) {
-    const ev = click.event;
+  // Shared by both ways of opening an existing appointment: clicking a
+  // FullCalendar event (Month/Day views) or clicking an entry in the custom
+  // Week grid, which isn't a FullCalendar event at all.
+  function openEditFormFromEvent(ev: {
+    id: string;
+    start: Date | null;
+    end: Date | null;
+    extendedProps: unknown;
+  }) {
     const props = ev.extendedProps as {
       staffId: string | null;
       customerId: string | null;
@@ -368,17 +471,24 @@ function CalendarPageInner() {
     setFormOpen(true);
   }
 
+  function openEditForm(click: EventClickArg) {
+    openEditFormFromEvent(click.event);
+  }
+
   // Double-click on an empty calendar slot opens the booking modal at that time.
   // FullCalendar's dateClick fires on every click; we detect a second click on
-  // the same slot within 400ms as a double-click.
+  // the same slot within 400ms as a double-click. In the Day view's per-staff
+  // columns, a click also carries which resource (staff column) it landed in,
+  // so the new booking defaults to that staff member.
   function handleDateClick(clickInfo: DateClickArg) {
     const dateStr = clickInfo.date.toISOString();
     const now = Date.now();
     const last = lastClickRef.current;
+    const resourceId = (clickInfo as unknown as { resource?: { id: string } }).resource?.id;
 
     if (last && last.dateStr === dateStr && now - last.time < 400) {
       lastClickRef.current = null;
-      openNewForm(clickInfo.date);
+      openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
     } else {
       lastClickRef.current = { time: now, dateStr };
     }
@@ -609,6 +719,90 @@ function CalendarPageInner() {
         {props.staffName && <div className="fc-event-custom-staff">{props.staffName}</div>}
       </div>
     );
+  }
+
+  // Day view: one column per staff member who's on shift that day, plus
+  // anyone with a booking that day even if their shift isn't (or isn't yet)
+  // set up — so a booking never silently disappears for lack of a column —
+  // plus an "Unassigned" column if any booking has no staff member set.
+  const dayResources = useMemo(() => {
+    const realStaff = staff.filter((s) => s.role !== "kiosk");
+    const onShiftIds = new Set(
+      realStaff
+        .filter((s) => getEffectiveShift(s.id, currentDate, weeklyShifts, overrides).working)
+        .map((s) => s.id)
+    );
+    const appointmentStaffIds = new Set<string>();
+    let hasUnassigned = false;
+    events.forEach((e) => {
+      if (typeof e.start !== "string" || !isSameLocalDate(e.start, currentDate)) return;
+      const sid = (e.extendedProps as { staffId?: string | null } | undefined)?.staffId;
+      if (sid) appointmentStaffIds.add(sid);
+      else hasUnassigned = true;
+    });
+
+    const resources = realStaff
+      .filter((s) => onShiftIds.has(s.id) || appointmentStaffIds.has(s.id))
+      .map((s) => ({ id: s.id, title: s.full_name }));
+
+    if (hasUnassigned) resources.push({ id: "unassigned", title: "Unassigned" });
+
+    return resources;
+  }, [staff, weeklyShifts, overrides, events, currentDate]);
+
+  // Week view: which staff rows to show (on shift anywhere in the week, or
+  // with a booking anywhere in the week), falling back to every non-kiosk
+  // staff member if neither shift data nor bookings narrow it down at all
+  // (e.g. shifts haven't been set up yet) — so the grid is never blank.
+  const weekStart = startOfWeek(currentDate);
+  const weekDays = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
+    [weekStart]
+  );
+
+  const weekGridRows = useMemo(() => {
+    const realStaff = staff.filter((s) => s.role !== "kiosk");
+    const weekEndExclusive = addDays(weekStart, 7);
+
+    const onShiftAnyDay = new Set(
+      realStaff
+        .filter((s) =>
+          weekDays.some((d) => getEffectiveShift(s.id, d, weeklyShifts, overrides).working)
+        )
+        .map((s) => s.id)
+    );
+
+    const hasAppointmentIds = new Set<string>();
+    let hasUnassignedAppt = false;
+    events.forEach((e) => {
+      if (typeof e.start !== "string") return;
+      const d = new Date(e.start);
+      if (!isWithinInclusive(d, weekStart, weekEndExclusive)) return;
+      const sid = (e.extendedProps as { staffId?: string | null } | undefined)?.staffId;
+      if (sid) hasAppointmentIds.add(sid);
+      else hasUnassignedAppt = true;
+    });
+
+    let rows = realStaff.filter((s) => onShiftAnyDay.has(s.id) || hasAppointmentIds.has(s.id));
+    if (rows.length === 0) rows = realStaff;
+
+    return { rows, hasUnassignedAppt };
+  }, [staff, weeklyShifts, overrides, events, weekStart, weekDays]);
+
+  function eventsForStaffOnDay(staffIdOrNull: string | null, day: Date): EventInput[] {
+    return events
+      .filter((e) => {
+        const sid = (e.extendedProps as { staffId?: string | null } | undefined)?.staffId ?? null;
+        return sid === staffIdOrNull;
+      })
+      .filter((e) => typeof e.start === "string" && isSameLocalDate(e.start, day))
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  }
+
+  function cellDefaultStart(day: Date): Date {
+    const d = new Date(day);
+    d.setHours(9, 0, 0, 0);
+    return d;
   }
 
   const totalMinutes = totalDurationFor(serviceIds);
@@ -860,39 +1054,206 @@ function CalendarPageInner() {
           />
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 13, color: "#666" }}>Zoom: {zoomMinutes} min</span>
-          <button
-            type="button"
-            onClick={zoomOut}
-            disabled={zoomMinutes === ZOOM_LEVELS[0]}
-            title="Zoom out"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            onClick={zoomIn}
-            disabled={zoomMinutes === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
-            title="Zoom in"
-          >
-            +
-          </button>
+        <div
+          className="calendar-view-toggle"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            margin: "12px 0",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button type="button" onClick={() => shiftCurrentDate(-1)} title="Previous">
+              ‹
+            </button>
+            <button type="button" onClick={goToday}>
+              Today
+            </button>
+            <button type="button" onClick={() => shiftCurrentDate(1)} title="Next">
+              ›
+            </button>
+            <span style={{ fontWeight: 600, marginLeft: 8 }}>{viewTitle()}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            {viewMode === "day" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 13, color: "#666" }}>Zoom: {zoomMinutes} min</span>
+                <button
+                  type="button"
+                  onClick={zoomOut}
+                  disabled={zoomMinutes === ZOOM_LEVELS[0]}
+                  title="Zoom out"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={zoomIn}
+                  disabled={zoomMinutes === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+                  title="Zoom in"
+                >
+                  +
+                </button>
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className={viewMode === "month" ? "active-view" : undefined}
+                onClick={() => changeView("month")}
+              >
+                Month
+              </button>
+              <button
+                type="button"
+                className={viewMode === "week" ? "active-view" : undefined}
+                onClick={() => changeView("week")}
+              >
+                Week
+              </button>
+              <button
+                type="button"
+                className={viewMode === "day" ? "active-view" : undefined}
+                onClick={() => changeView("day")}
+              >
+                Day
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="card">
           {!prefsReady ? (
             <p>Loading…</p>
+          ) : viewMode === "week" ? (
+            <div style={{ overflowX: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ whiteSpace: "nowrap" }}>Staff</th>
+                    {weekDays.map((d) => (
+                      <th key={d.toISOString()} style={{ minWidth: 150 }}>
+                        <div>{DAY_NAMES_SHORT[d.getDay()]}</div>
+                        <div style={{ fontWeight: 400, fontSize: 12, color: "#888" }}>
+                          {d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {weekGridRows.rows.map((s) => (
+                    <tr key={s.id}>
+                      <td style={{ fontWeight: 600, verticalAlign: "top", whiteSpace: "nowrap" }}>
+                        {s.full_name}
+                      </td>
+                      {weekDays.map((day) => {
+                        const shift = getEffectiveShift(s.id, day, weeklyShifts, overrides);
+                        const dayEvents = eventsForStaffOnDay(s.id, day);
+                        return (
+                          <td
+                            key={day.toISOString()}
+                            style={{
+                              verticalAlign: "top",
+                              background: shift.working ? undefined : "#fafafa",
+                            }}
+                          >
+                            <div style={{ fontSize: 11, color: "#999", marginBottom: 4 }}>
+                              {shift.working
+                                ? `${formatTimeLabel(shift.start)}–${formatTimeLabel(shift.end)}`
+                                : "Off"}
+                            </div>
+                            {dayEvents.map((e) => (
+                              <button
+                                type="button"
+                                key={e.id}
+                                className="week-grid-event"
+                                onClick={() =>
+                                  openEditFormFromEvent({
+                                    id: e.id as string,
+                                    start: e.start ? new Date(e.start as string) : null,
+                                    end: e.end ? new Date(e.end as string) : null,
+                                    extendedProps: e.extendedProps,
+                                  })
+                                }
+                              >
+                                {new Date(e.start as string).toLocaleTimeString("en-GB", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}{" "}
+                                {(e.extendedProps as { customerName?: string })?.customerName ||
+                                  "No customer"}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              className="week-grid-add"
+                              onClick={() => openNewForm(cellDefaultStart(day), s.id)}
+                            >
+                              + Add
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  {weekGridRows.hasUnassignedAppt && (
+                    <tr>
+                      <td style={{ fontWeight: 600, verticalAlign: "top", color: "#888" }}>
+                        Unassigned
+                      </td>
+                      {weekDays.map((day) => {
+                        const dayEvents = eventsForStaffOnDay(null, day);
+                        return (
+                          <td key={day.toISOString()} style={{ verticalAlign: "top" }}>
+                            {dayEvents.map((e) => (
+                              <button
+                                type="button"
+                                key={e.id}
+                                className="week-grid-event"
+                                onClick={() =>
+                                  openEditFormFromEvent({
+                                    id: e.id as string,
+                                    start: e.start ? new Date(e.start as string) : null,
+                                    end: e.end ? new Date(e.end as string) : null,
+                                    extendedProps: e.extendedProps,
+                                  })
+                                }
+                              >
+                                {new Date(e.start as string).toLocaleTimeString("en-GB", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}{" "}
+                                {(e.extendedProps as { customerName?: string })?.customerName ||
+                                  "No customer"}
+                              </button>
+                            ))}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <FullCalendar
-              plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-              initialView={calendarView}
-              headerToolbar={{
-                left: "prev,next today",
-                center: "title",
-                right: "dayGridMonth,timeGridWeek,timeGridDay",
-              }}
-              datesSet={handleDatesSet}
+              key={viewMode}
+              ref={calendarRef}
+              plugins={[
+                dayGridPlugin,
+                timeGridPlugin,
+                interactionPlugin,
+                resourcePlugin,
+                resourceTimeGridPlugin,
+              ]}
+              initialView={viewMode === "month" ? "dayGridMonth" : "resourceTimeGridDay"}
+              initialDate={currentDate}
+              headerToolbar={false}
+              resources={viewMode === "day" ? dayResources : undefined}
               dateClick={handleDateClick}
               events={events}
               eventClick={openEditForm}

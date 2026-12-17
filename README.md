@@ -47,16 +47,22 @@ already includes both):
    staff row with role `admin` (Staff page → Login column), or you'll lock
    yourself out of the Staff/Services admin screens until you fix it via the
    SQL editor (which always bypasses these rules).
+10. [`supabase/migrations/011_staff_shifts.sql`](./supabase/migrations/011_staff_shifts.sql)
+    — adds `staff_weekly_shifts` (recurring weekly hours) and
+    `staff_shift_overrides` (one-off extra working dates or time off), both
+    readable by everyone signed in and writable only by admins. Powers the
+    new `/shifts` page and the Calendar's per-staff columns/rows.
 
 ## Access levels
 
 Each staff member has one of three roles, enforced both in the app and in
 the database:
 
-- **admin** — full access to everything, including the Staff and Services
-  admin screens.
+- **admin** — full access to everything, including the Staff, Services and
+  Shifts admin screens.
 - **staff** — normal use of the Calendar and Customers screens (view, add,
-  edit, delete bookings and customers), but no access to Staff or Services.
+  edit, delete bookings and customers), but no access to Staff, Services or
+  Shifts (they can still see who's on shift on the Calendar itself).
 - **kiosk** — same as `staff`, but meant for a shared walk-up device with no
   personal login: every save on the Calendar or Customers screens first asks
   for a 4-digit PIN, which must match a real staff member's PIN. That
@@ -97,7 +103,24 @@ connected (which it already is).
 
 ## What's here
 
-- `/calendar` — the main view: a FullCalendar week/day/month calendar.
+- `/calendar` — the main view, with its own Month / Week / Day switcher and
+  Prev / Today / Next controls (independent of each other, so switching view
+  keeps your place). Always opens on today, with the current time line shown
+  and scrolled into view in Day view.
+  - **Month** — a normal month grid.
+  - **Week** — staff as rows, days of the week as columns; each cell lists
+    that staff member's bookings for the day (click one to edit), shows
+    their shift hours (or "Off"), and has a "+ Add" button to book them in
+    for that day. Rows shown are whoever's on shift or has a booking that
+    week — this falls back to showing every staff member if shifts haven't
+    been set up yet, so the grid is never blank.
+  - **Day** — one column per staff member who's on shift that day (plus
+    anyone with a booking that day even without a shift set, and an
+    "Unassigned" column for bookings with no staff member), each a normal
+    time-grid column you can drag/resize within. Has its own zoom control
+    (down to 5-minute increments). Clicking inside a staff member's column
+    defaults a new booking to them.
+
   Double-click a time slot (or the "New appointment" button) opens a popup
   to book: search and pick a customer (type to filter by first + last name),
   pick staff, search and add one or more services (type to filter — results
@@ -109,7 +132,14 @@ connected (which it already is).
   added. Click an existing appointment to edit or delete it. Drag an
   appointment to reschedule it, or drag its edge to resize the duration.
   Each service shows as its own colored tag (by category) inside the
-  appointment, in the order you set.
+  appointment, in the order you set. Your chosen Month/Week/Day view and
+  Day-view zoom level are remembered per browser.
+- `/shifts` (admin only) — set each staff member's normal weekly hours (a
+  day-by-day start/end time, or "Off"), and add one-off exceptions over a
+  date range: "Add" extra working dates (even on a normally-off day) or
+  "Off" to mark dates as not working (holiday, sick, etc.) — either
+  overrides the weekly schedule for those dates. This is what decides who's
+  on shift on the Calendar page; kiosk logins aren't part of it.
 - `/staff` — simple list + add-new form, with an optional 4-digit PIN per
   staff member (must be unique). Each staff member can also be linked to
   their Supabase Auth login: create the login as usual in Supabase
@@ -129,8 +159,6 @@ connected (which it already is).
 
 ## Natural next steps
 
-- Edit/reschedule an appointment by dragging it in the calendar (FullCalendar
-  supports this — currently only create/delete are wired up).
-- Per-staff calendar filtering (e.g. one calendar per staff member, or a
-  resource-view calendar).
 - Conflict checking (prevent double-booking the same staff member).
+- A page for admins to browse `kiosk_action_log` instead of querying it
+  directly in Supabase.

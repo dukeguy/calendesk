@@ -21,6 +21,7 @@ export default function NavBar() {
         <Link href="/customers">Customers</Link>
         {isAdmin && <Link href="/staff">Staff</Link>}
         {isAdmin && <Link href="/services">Services</Link>}
+        {isAdmin && <Link href="/shifts">Shifts</Link>}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
         <Link href="/account">My account</Link>

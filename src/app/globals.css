@@ -327,3 +327,47 @@ button.primary:disabled {
   color: #666;
   margin-top: 2px;
 }
+
+/* The Calendar page's Week view: staff rows x day columns, each cell listing
+   that staff member's bookings for that day. */
+.week-grid-event {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #f5f7fb;
+  border: 1px solid #e1e6f0;
+  border-radius: 5px;
+  padding: 3px 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: normal;
+}
+
+.week-grid-event:hover {
+  background: #e9edf7;
+}
+
+.week-grid-add {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px dashed #ddd;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: #999;
+  cursor: pointer;
+}
+
+.week-grid-add:hover {
+  color: #2563eb;
+  border-color: #2563eb;
+}
+
+.calendar-view-toggle button.active-view {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}

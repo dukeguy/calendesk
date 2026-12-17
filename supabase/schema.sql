@@ -181,6 +181,66 @@ create policy "Admin read access" on kiosk_action_log
 
 grant select, insert on kiosk_action_log to authenticated;
 
+-- Staff shift scheduling: a recurring weekly schedule per staff member, plus
+-- one-off date-range overrides ("add" extra working dates, or mark dates
+-- "off"). Everyone can read (the Calendar's per-staff columns/rows need
+-- this for every role); only admins can write. Kiosk logins aren't part of
+-- this — only real staff/admin rows get a schedule.
+create table if not exists staff_weekly_shifts (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff (id) on delete cascade,
+  -- 0 = Sunday … 6 = Saturday. No row for a day means not working that day.
+  day_of_week smallint not null check (day_of_week between 0 and 6),
+  start_time time not null,
+  end_time time not null,
+  created_at timestamptz not null default now(),
+  unique (staff_id, day_of_week)
+);
+
+create table if not exists staff_shift_overrides (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff (id) on delete cascade,
+  start_date date not null,
+  end_date date not null,
+  -- add: working these dates with start_time/end_time (even a normally-off
+  --      day). off: not working these dates at all (e.g. holiday/sick).
+  type text not null check (type in ('add', 'off')),
+  start_time time,
+  end_time time,
+  note text,
+  created_at timestamptz not null default now(),
+  check (end_date >= start_date),
+  check (
+    (type = 'add' and start_time is not null and end_time is not null)
+    or
+    (type = 'off' and start_time is null and end_time is null)
+  )
+);
+
+alter table staff_weekly_shifts enable row level security;
+alter table staff_shift_overrides enable row level security;
+
+create policy "Authenticated read access" on staff_weekly_shifts
+  for select using (auth.role() = 'authenticated');
+create policy "Admin write access" on staff_weekly_shifts
+  for insert with check (is_current_user_admin());
+create policy "Admin update access" on staff_weekly_shifts
+  for update using (is_current_user_admin()) with check (is_current_user_admin());
+create policy "Admin delete access" on staff_weekly_shifts
+  for delete using (is_current_user_admin());
+
+create policy "Authenticated read access" on staff_shift_overrides
+  for select using (auth.role() = 'authenticated');
+create policy "Admin write access" on staff_shift_overrides
+  for insert with check (is_current_user_admin());
+create policy "Admin update access" on staff_shift_overrides
+  for update using (is_current_user_admin()) with check (is_current_user_admin());
+create policy "Admin delete access" on staff_shift_overrides
+  for delete using (is_current_user_admin());
+
+grant select, insert, update, delete on staff_weekly_shifts to authenticated;
+grant select, insert, update, delete on staff_shift_overrides to authenticated;
+
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);
 create index if not exists appointments_staff_id_idx on appointments (staff_id);
@@ -188,3 +248,7 @@ create index if not exists appointment_services_appointment_id_idx on appointmen
 create index if not exists appointment_services_service_id_idx on appointment_services (service_id);
 create index if not exists kiosk_action_log_created_at_idx on kiosk_action_log (created_at);
 create index if not exists kiosk_action_log_staff_id_idx on kiosk_action_log (staff_id);
+create index if not exists staff_weekly_shifts_staff_id_idx on staff_weekly_shifts (staff_id);
+create index if not exists staff_shift_overrides_staff_id_idx on staff_shift_overrides (staff_id);
+create index if not exists staff_shift_overrides_date_range_idx
+  on staff_shift_overrides (start_date, end_date);

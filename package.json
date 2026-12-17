@@ -16,7 +16,9 @@
     "@fullcalendar/react": "^6.1.15",
     "@fullcalendar/daygrid": "^6.1.15",
     "@fullcalendar/timegrid": "^6.1.15",
-    "@fullcalendar/interaction": "^6.1.15"
+    "@fullcalendar/interaction": "^6.1.15",
+    "@fullcalendar/resource": "^6.1.15",
+    "@fullcalendar/resource-timegrid": "^6.1.15"
   },
   "devDependencies": {
     "typescript": "^5.5.4",

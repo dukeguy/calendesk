@@ -67,3 +67,30 @@ export type AppointmentService = {
   appointment_id: string;
   service_id: string;
 };
+
+// A staff member's recurring weekly schedule — one row per weekday they
+// work. No row for a given day_of_week means they don't normally work it.
+// 0 = Sunday … 6 = Saturday.
+export type WeeklyShift = {
+  id: string;
+  staff_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  created_at: string;
+};
+
+// A one-off exception to the weekly schedule over a date range: either
+// extra working hours ("add") or time off ("off"), which both override
+// whatever the weekly schedule says for those dates.
+export type ShiftOverride = {
+  id: string;
+  staff_id: string;
+  start_date: string;
+  end_date: string;
+  type: "add" | "off";
+  start_time: string | null;
+  end_time: string | null;
+  note: string | null;
+  created_at: string;
+};
