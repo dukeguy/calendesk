@@ -593,3 +593,12 @@ button.active-view {
 .fc th.resource-off-today {
   background: #f0f0f0;
 }
+
+/* Day view only: drop FullCalendar's default yellow "today" tint on the
+   current day's column(s) — the nowIndicator red line already marks "now"
+   clearly enough, and in Day view every column IS today anyway. !important
+   because FullCalendar injects its own stylesheet at runtime, so normal
+   source order/specificity isn't reliable here. */
+.calendar-day-card .fc-day-today {
+  background-color: transparent !important;
+}
