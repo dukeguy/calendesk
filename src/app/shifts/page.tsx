@@ -81,6 +81,14 @@ function ShiftsPageInner() {
     });
   }
 
+  function copyWeekFromFirst(cycleIdx: number) {
+    setWeekDraftsByCycle((prev) => {
+      const next = prev.map((week) => [...week]);
+      next[cycleIdx] = prev[0].map((d) => ({ ...d }));
+      return next;
+    });
+  }
+
   // One-off "add shift" form
   const [overrideFormOpen, setOverrideFormOpen] = useState(false);
   const [overrideStaffId, setOverrideStaffId] = useState("");
@@ -315,17 +323,36 @@ function ShiftsPageInner() {
               </div>
 
               {cycleWeeks > 1 && (
-                <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-                  {weekDraftsByCycle.map((_, wi) => (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    marginBottom: 10,
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {weekDraftsByCycle.map((_, wi) => (
+                      <button
+                        type="button"
+                        key={wi}
+                        className={activeCycleTab === wi ? "active-view" : undefined}
+                        onClick={() => setActiveCycleTab(wi)}
+                      >
+                        Week {wi + 1}
+                      </button>
+                    ))}
+                  </div>
+                  {activeCycleTab > 0 && (
                     <button
                       type="button"
-                      key={wi}
-                      className={activeCycleTab === wi ? "active-view" : undefined}
-                      onClick={() => setActiveCycleTab(wi)}
+                      onClick={() => copyWeekFromFirst(activeCycleTab)}
+                      style={{ fontSize: 12 }}
                     >
-                      Week {wi + 1}
+                      Copy from Week 1
                     </button>
-                  ))}
+                  )}
                 </div>
               )}
 
