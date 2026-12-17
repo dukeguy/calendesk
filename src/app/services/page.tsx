@@ -35,7 +35,8 @@ function Modal({
 function ServicesPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addOpen, setAddOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [duration, setDuration] = useState("30");
   const [price, setPrice] = useState("");
@@ -58,33 +59,82 @@ function ServicesPageInner() {
     load();
   }, []);
 
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-
-    // New services go to the end of their own category's order.
-    const categoryItems = services.filter((s) => s.category === category);
-    const nextPosition =
-      categoryItems.length > 0 ? Math.max(...categoryItems.map((s) => s.position ?? 0)) + 1 : 0;
-
-    const { error } = await supabase.from("services").insert({
-      name,
-      duration_minutes: Number(duration) || 30,
-      price: price ? Number(price) : null,
-      category: category || null,
-      position: nextPosition,
-    });
-
-    if (error) {
-      setError(error.message);
-      return;
-    }
-
+  function openAddForm() {
+    setEditingId(null);
     setName("");
     setDuration("30");
     setPrice("");
     setCategory("");
-    setAddOpen(false);
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function openEditForm(s: Service) {
+    setEditingId(s.id);
+    setName(s.name);
+    setDuration(String(s.duration_minutes));
+    setPrice(s.price != null ? String(s.price) : "");
+    setCategory(s.category ?? "");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (editingId) {
+      const existing = services.find((s) => s.id === editingId);
+      // Moving a service to a different category sends it to the end of
+      // that category's order; staying in the same category keeps its spot.
+      let position = existing?.position ?? 0;
+      if (existing && (existing.category ?? null) !== (category || null)) {
+        const categoryItems = services.filter((s) => s.category === category);
+        position =
+          categoryItems.length > 0 ? Math.max(...categoryItems.map((s) => s.position ?? 0)) + 1 : 0;
+      }
+
+      const { error } = await supabase
+        .from("services")
+        .update({
+          name,
+          duration_minutes: Number(duration) || 30,
+          price: price ? Number(price) : null,
+          category: category || null,
+          position,
+        })
+        .eq("id", editingId);
+
+      if (error) {
+        setError(error.message);
+        return;
+      }
+    } else {
+      // New services go to the end of their own category's order.
+      const categoryItems = services.filter((s) => s.category === category);
+      const nextPosition =
+        categoryItems.length > 0 ? Math.max(...categoryItems.map((s) => s.position ?? 0)) + 1 : 0;
+
+      const { error } = await supabase.from("services").insert({
+        name,
+        duration_minutes: Number(duration) || 30,
+        price: price ? Number(price) : null,
+        category: category || null,
+        position: nextPosition,
+      });
+
+      if (error) {
+        setError(error.message);
+        return;
+      }
+    }
+
+    closeForm();
     load();
   }
 
@@ -156,7 +206,7 @@ function ServicesPageInner() {
         onDrop={(e) => e.preventDefault()}
       >
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
-          <button className="primary" onClick={() => setAddOpen(true)}>
+          <button className="primary" onClick={openAddForm}>
             Add service
           </button>
         </div>
@@ -165,9 +215,9 @@ function ServicesPageInner() {
           appears in when booking an appointment.
         </p>
 
-        {addOpen && (
-          <Modal title="Add service" onClose={() => setAddOpen(false)}>
-            <form onSubmit={handleAdd}>
+        {formOpen && (
+          <Modal title={editingId ? "Edit service" : "Add service"} onClose={closeForm}>
+            <form onSubmit={handleSubmit}>
               <div className="field">
                 <label>Name</label>
                 <input value={name} onChange={(e) => setName(e.target.value)} required />
@@ -207,9 +257,9 @@ function ServicesPageInner() {
               {error && <p className="error-text">{error}</p>}
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="submit" className="primary">
-                  Add
+                  {editingId ? "Save" : "Add"}
                 </button>
-                <button type="button" onClick={() => setAddOpen(false)}>
+                <button type="button" onClick={closeForm}>
                   Cancel
                 </button>
               </div>
@@ -252,6 +302,9 @@ function ServicesPageInner() {
                       {s.name} — {s.duration_minutes} min
                       {s.price != null ? ` — £${s.price}` : ""}
                     </span>
+                    <button type="button" onClick={() => openEditForm(s)}>
+                      Edit
+                    </button>
                     <button type="button" onClick={() => handleDelete(s.id)}>
                       Remove
                     </button>
