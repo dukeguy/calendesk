@@ -45,3 +45,36 @@ export function getCategoryTextColor(category: string | null | undefined): strin
   }
   return FALLBACK_TEXT_COLOR;
 }
+
+const UNCATEGORIZED = "Uncategorized";
+
+/** Where a category sorts: its index in CATEGORIES, or last if unset/unknown. */
+export function categoryRank(category: string | null | undefined): number {
+  if (!category) return CATEGORIES.length;
+  const idx = (CATEGORIES as readonly string[]).indexOf(category);
+  return idx === -1 ? CATEGORIES.length : idx;
+}
+
+/**
+ * Groups items by category (in CATEGORIES order, "Uncategorized" last),
+ * sorting each group by `position`. Used so the Services page and the
+ * booking form always show services grouped by category first, then in
+ * the order set within that category.
+ */
+export function groupByCategory<T extends { category: string | null; position: number }>(
+  items: T[]
+): { category: string; items: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.category ?? UNCATEGORIZED;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(item);
+  }
+  const order = [...CATEGORIES, UNCATEGORIZED];
+  return order
+    .filter((cat) => groups.has(cat))
+    .map((cat) => ({
+      category: cat,
+      items: [...groups.get(cat)!].sort((a, b) => a.position - b.position),
+    }));
+}

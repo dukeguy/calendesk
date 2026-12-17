@@ -4,7 +4,7 @@ import { useEffect, useState, FormEvent } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Service } from "@/lib/supabaseClient";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, groupByCategory } from "@/lib/categories";
 import CategoryBadge from "@/components/CategoryBadge";
 
 function ServicesPageInner() {
@@ -15,6 +15,7 @@ function ServicesPageInner() {
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -35,8 +36,10 @@ function ServicesPageInner() {
     e.preventDefault();
     setError(null);
 
+    // New services go to the end of their own category's order.
+    const categoryItems = services.filter((s) => s.category === category);
     const nextPosition =
-      services.length > 0 ? Math.max(...services.map((s) => s.position ?? 0)) + 1 : 0;
+      categoryItems.length > 0 ? Math.max(...categoryItems.map((s) => s.position ?? 0)) + 1 : 0;
 
     const { error } = await supabase.from("services").insert({
       name,
@@ -65,27 +68,44 @@ function ServicesPageInner() {
     else load();
   }
 
-  async function handleMove(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= services.length) return;
+  async function handleDrop(targetId: string) {
+    const sourceId = draggedId;
+    setDraggedId(null);
+    if (!sourceId || sourceId === targetId) return;
 
-    const a = services[index];
-    const b = services[target];
+    const dragged = services.find((s) => s.id === sourceId);
+    const target = services.find((s) => s.id === targetId);
+    if (!dragged || !target) return;
 
-    // Swap their stored positions, then reload so the list (and every
-    // booking screen, which displays services in this same order) reflects it.
-    const [{ error: errA }, { error: errB }] = await Promise.all([
-      supabase.from("services").update({ position: b.position }).eq("id", a.id),
-      supabase.from("services").update({ position: a.position }).eq("id", b.id),
-    ]);
+    // Services can only be reordered within their own category.
+    if ((dragged.category ?? null) !== (target.category ?? null)) return;
 
-    if (errA || errB) {
-      setError((errA ?? errB)!.message);
+    const group = services
+      .filter((s) => (s.category ?? null) === (dragged.category ?? null))
+      .sort((a, b) => a.position - b.position);
+
+    const fromIndex = group.findIndex((s) => s.id === sourceId);
+    const toIndex = group.findIndex((s) => s.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reordered = [...group];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    setError(null);
+    const results = await Promise.all(
+      reordered.map((s, index) => supabase.from("services").update({ position: index }).eq("id", s.id))
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      setError(failed.error.message);
       return;
     }
 
     load();
   }
+
+  const grouped = groupByCategory(services);
 
   return (
     <>
@@ -93,7 +113,8 @@ function ServicesPageInner() {
       <div className="page">
         <h1>Services</h1>
         <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
-          The order below is the order services appear in when booking an appointment.
+          Drag a service up or down to reorder it within its category. This is the order it
+          appears in when booking an appointment.
         </p>
 
         <form onSubmit={handleAdd} className="card">
@@ -140,59 +161,45 @@ function ServicesPageInner() {
           </button>
         </form>
 
-        <div className="card">
-          {loading ? (
+        {loading ? (
+          <div className="card">
             <p>Loading…</p>
-          ) : services.length === 0 ? (
+          </div>
+        ) : services.length === 0 ? (
+          <div className="card">
             <p>No services added yet.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th style={{ width: 70 }}>Order</th>
-                  <th>Name</th>
-                  <th>Category</th>
-                  <th>Duration</th>
-                  <th>Price</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {services.map((s, index) => (
-                  <tr key={s.id}>
-                    <td>
-                      <div style={{ display: "flex", gap: 4 }}>
-                        <button
-                          onClick={() => handleMove(index, -1)}
-                          disabled={index === 0}
-                          title="Move up"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          onClick={() => handleMove(index, 1)}
-                          disabled={index === services.length - 1}
-                          title="Move down"
-                        >
-                          ↓
-                        </button>
-                      </div>
-                    </td>
-                    <td>{s.name}</td>
-                    <td>
-                      <CategoryBadge category={s.category} />
-                    </td>
-                    <td>{s.duration_minutes} min</td>
-                    <td>{s.price != null ? `£${s.price}` : "—"}</td>
-                    <td>
-                      <button onClick={() => handleDelete(s.id)}>Remove</button>
-                    </td>
-                  </tr>
+          </div>
+        ) : (
+          grouped.map((group) => (
+            <div key={group.category} className="card">
+              <div style={{ marginBottom: 10 }}>
+                <CategoryBadge category={group.category} />
+              </div>
+              <div className="service-drag-list">
+                {group.items.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`service-drag-row${draggedId === s.id ? " dragging" : ""}`}
+                    draggable
+                    onDragStart={() => setDraggedId(s.id)}
+                    onDragEnd={() => setDraggedId(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDrop(s.id)}
+                  >
+                    <span className="drag-handle" title="Drag to reorder">
+                      ⠿
+                    </span>
+                    <span style={{ flex: 1 }}>
+                      {s.name} — {s.duration_minutes} min
+                      {s.price != null ? ` — £${s.price}` : ""}
+                    </span>
+                    <button onClick={() => handleDelete(s.id)}>Remove</button>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </>
   );
