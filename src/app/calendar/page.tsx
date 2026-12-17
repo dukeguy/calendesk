@@ -1052,13 +1052,26 @@ function CalendarPageInner() {
 
     const resources = realStaff
       .filter((s) => onShiftIds.has(s.id) || weeklyScheduledIds.has(s.id) || appointmentStaffIds.has(s.id))
-      .map((s) => ({
+      .map((s, index) => ({
         id: s.id,
         title: s.full_name + (!onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) ? " (Off today)" : ""),
+        // A plain array order isn't enough — FullCalendar's resource plugin
+        // defaults to sorting columns alphabetically by title unless told
+        // to sort by this field instead (see resourceOrder on <FullCalendar>
+        // below). realStaff is already in the staff drag-order from the
+        // Staff page, so this index just carries that order through.
+        order: index,
         extendedProps: { offToday: !onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) },
       }));
 
-    if (hasUnassigned) resources.push({ id: "unassigned", title: "Unassigned", extendedProps: { offToday: false } });
+    if (hasUnassigned) {
+      resources.push({
+        id: "unassigned",
+        title: "Unassigned",
+        order: resources.length,
+        extendedProps: { offToday: false },
+      });
+    }
 
     return resources;
   }, [staff, weeklyShifts, overrides, events, currentDate]);
@@ -1812,8 +1825,8 @@ function CalendarPageInner() {
                 // FullCalendar's resource plugin otherwise defaults to
                 // sorting columns alphabetically by title, overriding the
                 // staff order we hand it (set by dragging on the Staff
-                // page) — false keeps them in the array's own order.
-                resourceOrder={false}
+                // page) — sort by our own explicit "order" field instead.
+                resourceOrder="order"
                 resourceLabelClassNames={(arg) =>
                   (arg.resource.extendedProps as { offToday?: boolean }).offToday
                     ? ["resource-off-today"]
