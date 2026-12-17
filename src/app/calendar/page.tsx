@@ -1496,8 +1496,7 @@ function CalendarPageInner() {
             : { maxWidth: "none" }
         }
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1>Calendar</h1>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
           <button className="primary" onClick={() => openNewForm()}>
             New appointment
           </button>

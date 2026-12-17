@@ -74,8 +74,6 @@ function AccountPageInner() {
     <>
       <NavBar />
       <div className="page">
-        <h1>My account</h1>
-
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Change password</h3>
           <form onSubmit={handlePasswordSubmit}>

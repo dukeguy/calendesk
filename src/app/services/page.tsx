@@ -155,8 +155,7 @@ function ServicesPageInner() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1>Services</h1>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
           <button className="primary" onClick={() => setAddOpen(true)}>
             Add service
           </button>

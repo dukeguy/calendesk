@@ -134,8 +134,6 @@ function AdminExportPageInner() {
     <>
       <NavBar />
       <div className="page" style={{ maxWidth: 700 }}>
-        <h1>Admin</h1>
-
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Export appointments</h2>
           <p style={{ color: "#666", marginTop: -8 }}>

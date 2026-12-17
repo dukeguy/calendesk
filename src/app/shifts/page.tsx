@@ -281,7 +281,6 @@ function ShiftsPageInner() {
     <>
       <NavBar />
       <div className="page" style={{ maxWidth: 1000 }}>
-        <h1>Shifts</h1>
         <p style={{ color: "#666" }}>
           Set each staff member&apos;s normal weekly hours, and add one-off exceptions —
           extra working dates, or time off — for specific date ranges. This also decides who

@@ -219,8 +219,7 @@ function StaffPageInner() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1>Staff</h1>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
           <button className="primary" onClick={openAddForm}>
             Add staff member
           </button>

@@ -33,6 +33,22 @@ a:hover {
   font-weight: 500;
 }
 
+.navbar-link {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: #444;
+}
+
+.navbar-link:hover {
+  text-decoration: none;
+  background: #f1f3f5;
+}
+
+.navbar-link.active {
+  color: #2563eb;
+  background: #eaf0ff;
+}
+
 .navbar-brand {
   display: flex;
   align-items: center;
