@@ -26,6 +26,15 @@ create table if not exists services (
   name text not null,
   duration_minutes int not null default 30,
   price numeric(10, 2),
+  category text check (
+    category in (
+      'Nails',
+      'Toes',
+      'Waxing',
+      'Eyelash/brow Extensions/Tints/Lifts',
+      'Cambridge'
+    )
+  ),
   created_at timestamptz not null default now()
 );
 

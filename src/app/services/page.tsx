@@ -4,6 +4,8 @@ import { useEffect, useState, FormEvent } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Service } from "@/lib/supabaseClient";
+import { CATEGORIES } from "@/lib/categories";
+import CategoryBadge from "@/components/CategoryBadge";
 
 function ServicesPageInner() {
   const [services, setServices] = useState<Service[]>([]);
@@ -11,6 +13,7 @@ function ServicesPageInner() {
   const [name, setName] = useState("");
   const [duration, setDuration] = useState("30");
   const [price, setPrice] = useState("");
+  const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -36,6 +39,7 @@ function ServicesPageInner() {
       name,
       duration_minutes: Number(duration) || 30,
       price: price ? Number(price) : null,
+      category: category || null,
     });
 
     if (error) {
@@ -46,6 +50,7 @@ function ServicesPageInner() {
     setName("");
     setDuration("30");
     setPrice("");
+    setCategory("");
     load();
   }
 
@@ -67,6 +72,17 @@ function ServicesPageInner() {
           <div className="field">
             <label>Name</label>
             <input value={name} onChange={(e) => setName(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label>Category</label>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} required>
+              <option value="">— select —</option>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="field">
             <label>Duration (minutes)</label>
@@ -105,6 +121,7 @@ function ServicesPageInner() {
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Category</th>
                   <th>Duration</th>
                   <th>Price</th>
                   <th></th>
@@ -114,6 +131,9 @@ function ServicesPageInner() {
                 {services.map((s) => (
                   <tr key={s.id}>
                     <td>{s.name}</td>
+                    <td>
+                      <CategoryBadge category={s.category} />
+                    </td>
                     <td>{s.duration_minutes} min</td>
                     <td>{s.price != null ? `£${s.price}` : "—"}</td>
                     <td>

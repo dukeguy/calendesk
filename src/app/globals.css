@@ -176,3 +176,10 @@ button.primary:disabled {
 .modal-close:hover {
   color: #000;
 }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}

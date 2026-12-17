@@ -11,6 +11,14 @@ Supabase. No public client-facing booking page; this is a staff-only tool.
 - **FullCalendar** — the calendar UI
 - **Vercel** — hosting, auto-deploys on every push to `main`
 
+## Updating an existing project (added service categories)
+
+If you already ran `schema.sql` once and have data in Supabase, run
+[`supabase/migrations/001_add_service_category.sql`](./supabase/migrations/001_add_service_category.sql)
+in the SQL editor too — it adds the `category` column to the existing
+`services` table. New projects don't need this; `schema.sql` already
+includes it.
+
 ## One-time setup
 
 1. **Create a Supabase project** at [supabase.com](https://supabase.com).

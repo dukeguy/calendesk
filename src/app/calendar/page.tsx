@@ -9,7 +9,9 @@ import type { EventClickArg, EventInput, EventDropArg, EventContentArg } from "@
 import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
+import CategoryBadge from "@/components/CategoryBadge";
 import { supabase, Staff, Customer, Service } from "@/lib/supabaseClient";
+import { CATEGORIES, getCategoryColor, getCategoryTextColor } from "@/lib/categories";
 
 type AppointmentRow = {
   id: string;
@@ -21,7 +23,7 @@ type AppointmentRow = {
   notes: string | null;
   staff: { full_name: string } | null;
   customers: { full_name: string } | null;
-  services: { name: string } | null;
+  services: { name: string; category: string | null } | null;
 };
 
 function toLocalInputValue(date: Date) {
@@ -95,7 +97,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, service_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), services:service_id(name)"
+        "id, staff_id, customer_id, service_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), services:service_id(name,category)"
       );
 
     if (error) {
@@ -106,21 +108,28 @@ function CalendarPageInner() {
     const rows = (data ?? []) as unknown as AppointmentRow[];
 
     setEvents(
-      rows.map((row) => ({
-        id: row.id,
-        title: [row.customers?.full_name, row.services?.name].filter(Boolean).join(" — "),
-        start: row.start_time,
-        end: row.end_time,
-        extendedProps: {
-          staffId: row.staff_id,
-          customerId: row.customer_id,
-          serviceId: row.service_id,
-          notes: row.notes,
-          customerName: row.customers?.full_name ?? "",
-          serviceName: row.services?.name ?? "",
-          staffName: row.staff?.full_name ?? "",
-        },
-      }))
+      rows.map((row) => {
+        const category = row.services?.category ?? null;
+        return {
+          id: row.id,
+          title: [row.customers?.full_name, row.services?.name].filter(Boolean).join(" — "),
+          start: row.start_time,
+          end: row.end_time,
+          backgroundColor: getCategoryColor(category),
+          borderColor: getCategoryColor(category),
+          textColor: getCategoryTextColor(category),
+          extendedProps: {
+            staffId: row.staff_id,
+            customerId: row.customer_id,
+            serviceId: row.service_id,
+            notes: row.notes,
+            customerName: row.customers?.full_name ?? "",
+            serviceName: row.services?.name ?? "",
+            staffName: row.staff?.full_name ?? "",
+            category,
+          },
+        };
+      })
     );
   }
 
@@ -330,7 +339,7 @@ function CalendarPageInner() {
             <option value="">— none —</option>
             {services.map((sv) => (
               <option key={sv.id} value={sv.id}>
-                {sv.name} ({sv.duration_minutes}m)
+                {sv.name} ({sv.duration_minutes}m){sv.category ? ` — ${sv.category}` : ""}
               </option>
             ))}
           </select>
@@ -387,6 +396,12 @@ function CalendarPageInner() {
             {appointmentForm}
           </Modal>
         )}
+
+        <div className="legend">
+          {CATEGORIES.map((c) => (
+            <CategoryBadge key={c} category={c} />
+          ))}
+        </div>
 
         <div className="card">
           <FullCalendar
