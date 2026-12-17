@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
-import { supabase, customerFullName } from "@/lib/supabaseClient";
+import { supabase, customerFullName, Feedback, FeedbackCategory, FeedbackStatus } from "@/lib/supabaseClient";
 
 type ExportRow = {
   start_time: string;
@@ -32,6 +32,175 @@ function csvField(value: string): string {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
+}
+
+type FeedbackRow = Feedback & { staff: { full_name: string } | null };
+
+const FEEDBACK_CATEGORY_LABELS: Record<FeedbackCategory, string> = {
+  bug: "Bug",
+  idea: "Idea",
+  other: "Other",
+};
+
+const FEEDBACK_CATEGORY_COLORS: Record<FeedbackCategory, string> = {
+  bug: "#fee2e2",
+  idea: "#dbeafe",
+  other: "#f3f4f6",
+};
+
+const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = {
+  open: "Open",
+  fixed: "Fixed",
+  wont_fix: "Won't fix",
+};
+
+type FeedbackFilter = "open" | FeedbackStatus | "all";
+
+/** Feedback beta testers have sent in from the "Feedback" button in the nav
+ * bar — reviewed and triaged here. */
+function FeedbackPanel() {
+  const [items, setItems] = useState<FeedbackRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FeedbackFilter>("open");
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("feedback")
+      .select("*, staff:staff_id(full_name)")
+      .order("created_at", { ascending: false });
+
+    if (queryError) setError(queryError.message);
+    else setItems((data ?? []) as unknown as FeedbackRow[]);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function setStatus(id: string, status: FeedbackStatus) {
+    setError(null);
+    // Update in place rather than re-sorting/reloading the whole list, so
+    // triaging several items in a row doesn't jump things around underfoot.
+    setItems((prev) => prev.map((f) => (f.id === id ? { ...f, status } : f)));
+    const { error: updateError } = await supabase.from("feedback").update({ status }).eq("id", id);
+    if (updateError) {
+      setError(updateError.message);
+      load();
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Delete this feedback? This can't be undone.")) return;
+    setError(null);
+    const { error: deleteError } = await supabase.from("feedback").delete().eq("id", id);
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+    setItems((prev) => prev.filter((f) => f.id !== id));
+  }
+
+  const openCount = items.filter((f) => f.status === "open").length;
+  const visible = filter === "all" ? items : items.filter((f) => f.status === filter);
+
+  return (
+    <div className="card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h2 style={{ marginTop: 0, marginBottom: 0 }}>
+          Feedback{openCount > 0 && <span style={{ color: "#c0392b" }}> ({openCount} open)</span>}
+        </h2>
+        <div style={{ display: "flex", gap: 6 }}>
+          {(["open", "fixed", "wont_fix", "all"] as FeedbackFilter[]).map((f) => (
+            <button
+              key={f}
+              type="button"
+              className={filter === f ? "active-view" : undefined}
+              onClick={() => setFilter(f)}
+            >
+              {f === "all" ? "All" : FEEDBACK_STATUS_LABELS[f]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p style={{ color: "#666", marginTop: 4 }}>
+        Submitted from the "Feedback" button in the nav bar, with who sent it and which page they
+        were on.
+      </p>
+
+      {error && <p className="error-text">{error}</p>}
+
+      {loading ? (
+        <p>Loading…</p>
+      ) : visible.length === 0 ? (
+        <p style={{ color: "#888" }}>Nothing here.</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {visible.map((f) => (
+            <div
+              key={f.id}
+              style={{
+                border: "1px solid #eee",
+                borderRadius: 8,
+                padding: "10px 12px",
+                opacity: f.status === "open" ? 1 : 0.65,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      background: FEEDBACK_CATEGORY_COLORS[f.category],
+                      borderRadius: 4,
+                      padding: "2px 8px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {FEEDBACK_CATEGORY_LABELS[f.category]}
+                  </span>
+                  <span style={{ fontSize: 13, color: "#666" }}>
+                    {f.staff?.full_name ?? "Unknown"}
+                    {f.page && ` · ${f.page}`} · {formatDateTime(f.created_at)}
+                  </span>
+                </div>
+                <span style={{ fontSize: 12, color: "#888", whiteSpace: "nowrap" }}>
+                  {FEEDBACK_STATUS_LABELS[f.status]}
+                </span>
+              </div>
+              <p style={{ margin: "8px 0", whiteSpace: "pre-wrap" }}>{f.message}</p>
+              <div style={{ display: "flex", gap: 8 }}>
+                {f.status !== "fixed" && (
+                  <button type="button" onClick={() => setStatus(f.id, "fixed")}>
+                    Mark fixed
+                  </button>
+                )}
+                {f.status !== "wont_fix" && (
+                  <button type="button" onClick={() => setStatus(f.id, "wont_fix")}>
+                    Won't fix
+                  </button>
+                )}
+                {f.status !== "open" && (
+                  <button type="button" onClick={() => setStatus(f.id, "open")}>
+                    Reopen
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDelete(f.id)}
+                  style={{ color: "#c0392b", marginLeft: "auto" }}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function AdminExportPageInner() {
@@ -175,6 +344,8 @@ function AdminExportPageInner() {
             </button>
           </form>
         </div>
+
+        <FeedbackPanel />
       </div>
     </>
   );

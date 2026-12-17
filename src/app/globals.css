@@ -75,6 +75,20 @@ a:hover {
   color: #666;
 }
 
+.navbar-feedback-btn {
+  border: 1px solid #ddd;
+  background: #fff;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #444;
+}
+
+.navbar-feedback-btn:hover {
+  background: #f1f3f5;
+}
+
 .page {
   max-width: 960px;
   margin: 0 auto;

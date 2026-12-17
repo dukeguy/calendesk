@@ -310,6 +310,33 @@ create policy "Authenticated full access" on blocked_times
 
 grant select, insert, update, delete on blocked_times to authenticated;
 
+-- Beta-tester feedback: any logged-in (non-blocked) staff member can submit
+-- a bug/idea/other note from inside the app; only admins can see or manage
+-- the list (reviewed on the Admin page, with a status of open/fixed/won't fix).
+create table if not exists feedback (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid references staff (id) on delete set null,
+  message text not null,
+  category text not null default 'other' check (category in ('bug', 'idea', 'other')),
+  -- Which page they were on when they submitted it, captured automatically.
+  page text,
+  status text not null default 'open' check (status in ('open', 'fixed', 'wont_fix')),
+  created_at timestamptz not null default now()
+);
+
+alter table feedback enable row level security;
+
+create policy "Authenticated insert access" on feedback
+  for insert with check (auth.role() = 'authenticated' and not is_current_user_blocked());
+create policy "Admin read access" on feedback
+  for select using (is_current_user_admin());
+create policy "Admin update access" on feedback
+  for update using (is_current_user_admin()) with check (is_current_user_admin());
+create policy "Admin delete access" on feedback
+  for delete using (is_current_user_admin());
+
+grant select, insert, update, delete on feedback to authenticated;
+
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);
 create index if not exists appointments_staff_id_idx on appointments (staff_id);
@@ -323,3 +350,5 @@ create index if not exists staff_shift_overrides_date_range_idx
   on staff_shift_overrides (start_date, end_date);
 create index if not exists blocked_times_staff_id_idx on blocked_times (staff_id);
 create index if not exists blocked_times_start_time_idx on blocked_times (start_time);
+create index if not exists feedback_status_idx on feedback (status);
+create index if not exists feedback_created_at_idx on feedback (created_at);

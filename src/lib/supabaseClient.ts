@@ -89,6 +89,20 @@ export type BlockedTime = {
   created_at: string;
 };
 
+export type FeedbackCategory = "bug" | "idea" | "other";
+export type FeedbackStatus = "open" | "fixed" | "wont_fix";
+
+// A beta tester's in-app note (bug/idea/other), reviewed on the Admin page.
+export type Feedback = {
+  id: string;
+  staff_id: string | null;
+  message: string;
+  category: FeedbackCategory;
+  page: string | null;
+  status: FeedbackStatus;
+  created_at: string;
+};
+
 // A staff member's recurring weekly schedule — one row per weekday they
 // work. No row for a given day_of_week means they don't normally work it.
 // 0 = Sunday … 6 = Saturday.

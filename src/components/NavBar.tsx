@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
+import FeedbackButton from "@/components/FeedbackButton";
 
 export default function NavBar() {
   const router = useRouter();
@@ -62,6 +63,7 @@ export default function NavBar() {
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
         {firstName && <span className="navbar-welcome">Welcome, {firstName}</span>}
+        <FeedbackButton />
         <Link href="/account" className={linkClass("/account")}>
           My account
         </Link>
