@@ -45,9 +45,14 @@ export type Appointment = {
   id: string;
   staff_id: string | null;
   customer_id: string | null;
-  service_id: string | null;
   start_time: string;
   end_time: string;
   notes: string | null;
   created_at: string;
+};
+
+// One appointment can have one or more services (many-to-many join).
+export type AppointmentService = {
+  appointment_id: string;
+  service_id: string;
 };

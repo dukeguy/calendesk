@@ -183,3 +183,25 @@ button.primary:disabled {
   gap: 8px;
   margin: 10px 0;
 }
+
+.service-checklist {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.service-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.service-checklist-item input {
+  width: auto;
+}

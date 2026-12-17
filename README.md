@@ -13,11 +13,16 @@ Supabase. No public client-facing booking page; this is a staff-only tool.
 
 ## Updating an existing project (added service categories)
 
-If you already ran `schema.sql` once and have data in Supabase, run
-[`supabase/migrations/001_add_service_category.sql`](./supabase/migrations/001_add_service_category.sql)
-in the SQL editor too — it adds the `category` column to the existing
-`services` table. New projects don't need this; `schema.sql` already
-includes it.
+If you already ran `schema.sql` once and have data in Supabase, run these in
+the SQL editor too (in order — new projects don't need either, `schema.sql`
+already includes both):
+
+1. [`supabase/migrations/001_add_service_category.sql`](./supabase/migrations/001_add_service_category.sql)
+   — adds the `category` column to `services`.
+2. [`supabase/migrations/002_appointments_multiple_services.sql`](./supabase/migrations/002_appointments_multiple_services.sql)
+   — lets one appointment have several services instead of just one (moves
+   `appointments.service_id` into a new `appointment_services` table and
+   drops the old column).
 
 ## One-time setup
 
@@ -50,8 +55,13 @@ connected (which it already is).
 ## What's here
 
 - `/calendar` — the main view: a FullCalendar week/day/month calendar.
-  Drag-select a time slot to create an appointment (pick staff, customer,
-  service, start/end time); click an existing appointment to delete it.
+  Double-click a time slot (or the "New appointment" button) opens a popup to
+  book: pick staff, customer, one or more services, and a start time — the
+  end time is set automatically from the combined duration of the services
+  you tick. Click an existing appointment to edit or delete it. Drag an
+  appointment to reschedule it, or drag its edge to resize the duration.
+  Each appointment's background color comes from its (first) service's
+  category.
 - `/staff`, `/customers`, `/services` — simple list + add-new forms for the
   three reference tables appointments link to.
 - `/login` — staff sign-in (Supabase Auth, email + password).

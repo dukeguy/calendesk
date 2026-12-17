@@ -17,13 +17,15 @@ type AppointmentRow = {
   id: string;
   staff_id: string | null;
   customer_id: string | null;
-  service_id: string | null;
   start_time: string;
   end_time: string;
   notes: string | null;
   staff: { full_name: string } | null;
   customers: { full_name: string } | null;
-  services: { name: string; category: string | null } | null;
+  appointment_services: {
+    service_id: string;
+    services: { name: string; category: string | null; duration_minutes: number } | null;
+  }[];
 };
 
 function toLocalInputValue(date: Date) {
@@ -76,7 +78,7 @@ function CalendarPageInner() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
-  const [serviceId, setServiceId] = useState("");
+  const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
@@ -97,7 +99,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, service_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), services:service_id(name,category)"
+        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, services:service_id(name,category,duration_minutes))"
       );
 
     if (error) {
@@ -109,24 +111,29 @@ function CalendarPageInner() {
 
     setEvents(
       rows.map((row) => {
-        const category = row.services?.category ?? null;
+        const links = row.appointment_services ?? [];
+        const serviceNames = links.map((l) => l.services?.name).filter(Boolean) as string[];
+        const serviceIdList = links.map((l) => l.service_id);
+        // Color comes from the first selected service's category, so one
+        // consistent color still applies even with several services booked.
+        const primaryCategory = links[0]?.services?.category ?? null;
+
         return {
           id: row.id,
-          title: [row.customers?.full_name, row.services?.name].filter(Boolean).join(" — "),
+          title: [row.customers?.full_name, serviceNames.join(", ")].filter(Boolean).join(" — "),
           start: row.start_time,
           end: row.end_time,
-          backgroundColor: getCategoryColor(category),
-          borderColor: getCategoryColor(category),
-          textColor: getCategoryTextColor(category),
+          backgroundColor: getCategoryColor(primaryCategory),
+          borderColor: getCategoryColor(primaryCategory),
+          textColor: getCategoryTextColor(primaryCategory),
           extendedProps: {
             staffId: row.staff_id,
             customerId: row.customer_id,
-            serviceId: row.service_id,
+            serviceIds: serviceIdList,
             notes: row.notes,
             customerName: row.customers?.full_name ?? "",
-            serviceName: row.services?.name ?? "",
+            serviceNames,
             staffName: row.staff?.full_name ?? "",
-            category,
           },
         };
       })
@@ -138,11 +145,18 @@ function CalendarPageInner() {
     loadAppointments();
   }, []);
 
+  function totalDurationFor(ids: string[]): number {
+    return ids.reduce((sum, id) => {
+      const svc = services.find((s) => s.id === id);
+      return sum + (svc?.duration_minutes ?? 0);
+    }, 0);
+  }
+
   function resetForm() {
     setEditingId(null);
     setStaffId("");
     setCustomerId("");
-    setServiceId("");
+    setServiceIds([]);
     setStart("");
     setEnd("");
     setError(null);
@@ -158,7 +172,7 @@ function CalendarPageInner() {
     if (initialStart) {
       const startValue = toLocalInputValue(initialStart);
       setStart(startValue);
-      setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until a service is picked
+      setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until services are picked
     }
     setFormOpen(true);
   }
@@ -168,13 +182,13 @@ function CalendarPageInner() {
     const props = ev.extendedProps as {
       staffId: string | null;
       customerId: string | null;
-      serviceId: string | null;
+      serviceIds: string[];
     };
 
     setEditingId(ev.id);
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
-    setServiceId(props.serviceId ?? "");
+    setServiceIds(props.serviceIds ?? []);
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
     setEnd(ev.end ? toLocalInputValue(ev.end) : "");
     setError(null);
@@ -197,20 +211,21 @@ function CalendarPageInner() {
     }
   }
 
-  function handleServiceChange(newServiceId: string) {
-    setServiceId(newServiceId);
-    const svc = services.find((s) => s.id === newServiceId);
-    if (svc && start) {
-      setEnd(addMinutesToLocalValue(start, svc.duration_minutes));
-    }
+  function handleToggleService(id: string) {
+    setServiceIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      if (start) {
+        const total = totalDurationFor(next);
+        if (total > 0) setEnd(addMinutesToLocalValue(start, total));
+      }
+      return next;
+    });
   }
 
   function handleStartChange(newStart: string) {
     setStart(newStart);
-    const svc = services.find((s) => s.id === serviceId);
-    if (svc && newStart) {
-      setEnd(addMinutesToLocalValue(newStart, svc.duration_minutes));
-    }
+    const total = totalDurationFor(serviceIds);
+    if (total > 0) setEnd(addMinutesToLocalValue(newStart, total));
   }
 
   async function handleSave(e: FormEvent) {
@@ -225,18 +240,48 @@ function CalendarPageInner() {
     const payload = {
       staff_id: staffId || null,
       customer_id: customerId || null,
-      service_id: serviceId || null,
       start_time: new Date(start).toISOString(),
       end_time: new Date(end).toISOString(),
     };
 
-    const { error } = editingId
-      ? await supabase.from("appointments").update(payload).eq("id", editingId)
-      : await supabase.from("appointments").insert(payload);
+    let appointmentId = editingId;
 
-    if (error) {
-      setError(error.message);
-      return;
+    if (editingId) {
+      const { error } = await supabase.from("appointments").update(payload).eq("id", editingId);
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      // Replace the existing service links with whatever is currently checked.
+      const { error: delError } = await supabase
+        .from("appointment_services")
+        .delete()
+        .eq("appointment_id", editingId);
+      if (delError) {
+        setError(delError.message);
+        return;
+      }
+    } else {
+      const { data, error } = await supabase
+        .from("appointments")
+        .insert(payload)
+        .select("id")
+        .single();
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      appointmentId = data.id;
+    }
+
+    if (serviceIds.length > 0 && appointmentId) {
+      const { error: linkError } = await supabase
+        .from("appointment_services")
+        .insert(serviceIds.map((service_id) => ({ appointment_id: appointmentId, service_id })));
+      if (linkError) {
+        setError(linkError.message);
+        return;
+      }
     }
 
     closeForm();
@@ -293,7 +338,7 @@ function CalendarPageInner() {
   function renderEventContent(arg: EventContentArg) {
     const props = arg.event.extendedProps as {
       customerName?: string;
-      serviceName?: string;
+      serviceNames?: string[];
       staffName?: string;
     };
 
@@ -302,11 +347,13 @@ function CalendarPageInner() {
         <div className="fc-event-custom-time">{arg.timeText}</div>
         <div className="fc-event-custom-name">{props.customerName || "No customer"}</div>
         <div className="fc-event-custom-service">
-          {[props.serviceName, props.staffName].filter(Boolean).join(" · ")}
+          {[(props.serviceNames ?? []).join(", "), props.staffName].filter(Boolean).join(" · ")}
         </div>
       </div>
     );
   }
+
+  const totalMinutes = totalDurationFor(serviceIds);
 
   const appointmentForm = (
     <form onSubmit={handleSave}>
@@ -334,15 +381,30 @@ function CalendarPageInner() {
           </select>
         </div>
         <div className="field" style={{ gridColumn: "1 / -1" }}>
-          <label>Service</label>
-          <select value={serviceId} onChange={(e) => handleServiceChange(e.target.value)}>
-            <option value="">— none —</option>
+          <label>Services (select one or more)</label>
+          <div className="service-checklist">
             {services.map((sv) => (
-              <option key={sv.id} value={sv.id}>
-                {sv.name} ({sv.duration_minutes}m){sv.category ? ` — ${sv.category}` : ""}
-              </option>
+              <label key={sv.id} className="service-checklist-item">
+                <input
+                  type="checkbox"
+                  checked={serviceIds.includes(sv.id)}
+                  onChange={() => handleToggleService(sv.id)}
+                />
+                <span>
+                  {sv.name} ({sv.duration_minutes}m)
+                  {sv.category ? ` — ${sv.category}` : ""}
+                </span>
+              </label>
             ))}
-          </select>
+            {services.length === 0 && (
+              <p style={{ fontSize: 13, color: "#888", margin: 0 }}>No services yet.</p>
+            )}
+          </div>
+          {totalMinutes > 0 && (
+            <p style={{ fontSize: 12, color: "#666", marginTop: 6 }}>
+              Total duration: {totalMinutes} min (end time auto-set)
+            </p>
+          )}
         </div>
         <div className="field">
           <label>Start</label>
@@ -357,7 +419,7 @@ function CalendarPageInner() {
           <label>
             End{" "}
             <span style={{ fontWeight: 400, color: "#888" }}>
-              {serviceId ? "(auto-set from service duration)" : ""}
+              {totalMinutes > 0 ? "(auto-set from selected services)" : ""}
             </span>
           </label>
           <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />

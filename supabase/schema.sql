@@ -42,11 +42,17 @@ create table if not exists appointments (
   id uuid primary key default gen_random_uuid(),
   staff_id uuid references staff (id) on delete set null,
   customer_id uuid references customers (id) on delete set null,
-  service_id uuid references services (id) on delete set null,
   start_time timestamptz not null,
   end_time timestamptz not null,
   notes text,
   created_at timestamptz not null default now()
+);
+
+-- An appointment can have one or more services booked on it.
+create table if not exists appointment_services (
+  appointment_id uuid not null references appointments (id) on delete cascade,
+  service_id uuid not null references services (id) on delete cascade,
+  primary key (appointment_id, service_id)
 );
 
 -- Row-level security: only authenticated (logged-in staff) users can
@@ -56,6 +62,7 @@ alter table staff enable row level security;
 alter table customers enable row level security;
 alter table services enable row level security;
 alter table appointments enable row level security;
+alter table appointment_services enable row level security;
 
 create policy "Authenticated full access" on staff
   for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
@@ -69,6 +76,11 @@ create policy "Authenticated full access" on services
 create policy "Authenticated full access" on appointments
   for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
 
+create policy "Authenticated full access" on appointment_services
+  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);
 create index if not exists appointments_staff_id_idx on appointments (staff_id);
+create index if not exists appointment_services_appointment_id_idx on appointment_services (appointment_id);
+create index if not exists appointment_services_service_id_idx on appointment_services (service_id);
