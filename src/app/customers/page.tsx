@@ -8,7 +8,8 @@ import { supabase, Customer } from "@/lib/supabaseClient";
 function CustomersPageInner() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
@@ -19,7 +20,7 @@ function CustomersPageInner() {
     const { data, error } = await supabase
       .from("customers")
       .select("*")
-      .order("full_name", { ascending: true });
+      .order("first_name", { ascending: true });
     if (error) setError(error.message);
     else setCustomers(data ?? []);
     setLoading(false);
@@ -34,7 +35,8 @@ function CustomersPageInner() {
     setError(null);
 
     const { error } = await supabase.from("customers").insert({
-      full_name: fullName,
+      first_name: firstName,
+      last_name: lastName || null,
       email: email || null,
       phone: phone || null,
       notes: notes || null,
@@ -45,7 +47,8 @@ function CustomersPageInner() {
       return;
     }
 
-    setFullName("");
+    setFirstName("");
+    setLastName("");
     setEmail("");
     setPhone("");
     setNotes("");
@@ -67,9 +70,15 @@ function CustomersPageInner() {
 
         <form onSubmit={handleAdd} className="card">
           <h3 style={{ marginTop: 0 }}>Add customer</h3>
-          <div className="field">
-            <label>Full name</label>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label>First name</label>
+              <input value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label>Last name</label>
+              <input value={lastName} onChange={(e) => setLastName(e.target.value)} />
+            </div>
           </div>
           <div className="field">
             <label>Email</label>
@@ -98,7 +107,8 @@ function CustomersPageInner() {
             <table>
               <thead>
                 <tr>
-                  <th>Name</th>
+                  <th>First Name</th>
+                  <th>Last Name</th>
                   <th>Email</th>
                   <th>Phone</th>
                   <th></th>
@@ -107,7 +117,8 @@ function CustomersPageInner() {
               <tbody>
                 {customers.map((c) => (
                   <tr key={c.id}>
-                    <td>{c.full_name}</td>
+                    <td>{c.first_name}</td>
+                    <td>{c.last_name}</td>
                     <td>{c.email}</td>
                     <td>{c.phone}</td>
                     <td>

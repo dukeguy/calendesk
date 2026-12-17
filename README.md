@@ -24,11 +24,13 @@ already includes both):
    `appointments.service_id` into a new `appointment_services` table and
    drops the old column).
 3. [`supabase/migrations/003_appointment_services_position.sql`](./supabase/migrations/003_appointment_services_position.sql)
-   — adds a `position` column to `appointment_services` (superseded by
-   migration 004 below — harmless to run, no longer used for ordering).
+   — adds a `position` column to `appointment_services`, so each booking can
+   have its services in its own order (set with ↑/↓ in the booking form).
 4. [`supabase/migrations/004_services_position.sql`](./supabase/migrations/004_services_position.sql)
    — adds a master display order to `services`, reorderable from the
-   Services page. Bookings show each appointment's services in this order.
+   Services page (used for the default order new services appear in search).
+5. [`supabase/migrations/005_customers_first_last_name.sql`](./supabase/migrations/005_customers_first_last_name.sql)
+   — splits `customers.full_name` into `first_name` and `last_name`.
 
 ## One-time setup
 
@@ -62,17 +64,20 @@ connected (which it already is).
 
 - `/calendar` — the main view: a FullCalendar week/day/month calendar.
   Double-click a time slot (or the "New appointment" button) opens a popup
-  to book: pick staff, customer, search and add one or more services (type
-  to filter, click a result to add it, × to remove), and a start time — the
-  end time is set automatically from the combined duration of every service
-  added. Click an existing appointment to edit or delete it. Drag an
-  appointment to reschedule it, or drag its edge to resize the duration.
-  Each service shows as its own colored tag (by category) inside the
-  appointment, in the order set on the Services page.
-- `/staff`, `/customers` — simple list + add-new forms.
-- `/services` — list + add-new form, plus ↑/↓ buttons to set the master
-  order services appear in everywhere (the add-service search results, and
-  the order services are displayed within a booking).
+  to book: search and pick a customer (type to filter by first + last name),
+  pick staff, search and add one or more services (type to filter, click a
+  result to add it, ↑/↓ to reorder within this booking, × to remove), and a
+  start time — the end time is set automatically from the combined duration
+  of every service added. Click an existing appointment to edit or delete
+  it. Drag an appointment to reschedule it, or drag its edge to resize the
+  duration. Each service shows as its own colored tag (by category) inside
+  the appointment, in the order arranged for that booking.
+- `/staff` — simple list + add-new form.
+- `/customers` — list + add-new form, with separate First Name / Last Name
+  fields.
+- `/services` — list + add-new form, plus ↑/↓ buttons to set the default
+  order services appear in (used for new bookings' search results; each
+  booking's own order can still be rearranged independently).
 - `/login` — staff sign-in (Supabase Auth, email + password).
 
 ## Natural next steps

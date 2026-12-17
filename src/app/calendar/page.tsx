@@ -10,7 +10,7 @@ import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import CategoryBadge from "@/components/CategoryBadge";
-import { supabase, Staff, Customer, Service } from "@/lib/supabaseClient";
+import { supabase, Staff, Customer, Service, customerFullName } from "@/lib/supabaseClient";
 import { CATEGORIES, getCategoryColor, getCategoryTextColor } from "@/lib/categories";
 
 type ServiceRef = {
@@ -27,15 +27,11 @@ type AppointmentRow = {
   end_time: string;
   notes: string | null;
   staff: { full_name: string } | null;
-  customers: { full_name: string } | null;
+  customers: { first_name: string; last_name: string | null } | null;
   appointment_services: {
     service_id: string;
-    services: {
-      name: string;
-      category: string | null;
-      duration_minutes: number;
-      position: number | null;
-    } | null;
+    position: number | null;
+    services: { name: string; category: string | null; duration_minutes: number } | null;
   }[];
 };
 
@@ -91,6 +87,7 @@ function CalendarPageInner() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
@@ -101,7 +98,7 @@ function CalendarPageInner() {
   async function loadReferenceData() {
     const [s, c, sv] = await Promise.all([
       supabase.from("staff").select("*").order("full_name"),
-      supabase.from("customers").select("*").order("full_name"),
+      supabase.from("customers").select("*").order("first_name"),
       supabase.from("services").select("*").order("position", { ascending: true }),
     ]);
     setStaff(s.data ?? []);
@@ -113,7 +110,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(full_name), appointment_services(service_id, services:service_id(name,category,duration_minutes,position))"
+        "id, staff_id, customer_id, start_time, end_time, notes, staff:staff_id(full_name), customers:customer_id(first_name,last_name), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
       );
 
     if (error) {
@@ -125,10 +122,11 @@ function CalendarPageInner() {
 
     setEvents(
       rows.map((row) => {
-        // Services always display in the order set on the Services page
-        // (services.position), not a per-booking custom order.
+        // Services display in the order arranged for THIS booking
+        // (appointment_services.position) — new services are appended in
+        // the order added, and can be reordered per-booking with ↑/↓.
         const links = [...(row.appointment_services ?? [])].sort(
-          (a, b) => (a.services?.position ?? 0) - (b.services?.position ?? 0)
+          (a, b) => (a.position ?? 0) - (b.position ?? 0)
         );
         const orderedServices: ServiceRef[] = links
           .filter((l) => l.services)
@@ -144,9 +142,11 @@ function CalendarPageInner() {
         // shows, not just one.
         const primaryCategory = orderedServices[0]?.category ?? null;
 
+        const custName = row.customers ? customerFullName(row.customers) : "";
+
         return {
           id: row.id,
-          title: [row.customers?.full_name, orderedServices.map((s) => s.name).join(", ")]
+          title: [custName, orderedServices.map((s) => s.name).join(", ")]
             .filter(Boolean)
             .join(" — "),
           start: row.start_time,
@@ -159,7 +159,7 @@ function CalendarPageInner() {
             customerId: row.customer_id,
             serviceIds: serviceIdList,
             notes: row.notes,
-            customerName: row.customers?.full_name ?? "",
+            customerName: custName,
             services: orderedServices,
             staffName: row.staff?.full_name ?? "",
           },
@@ -191,6 +191,7 @@ function CalendarPageInner() {
     setEditingId(null);
     setStaffId("");
     setCustomerId("");
+    setCustomerSearch("");
     setServiceIds([]);
     setServiceSearch("");
     setStart("");
@@ -224,6 +225,7 @@ function CalendarPageInner() {
     setEditingId(ev.id);
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
+    setCustomerSearch("");
     setServiceIds(props.serviceIds ?? []);
     setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
@@ -260,6 +262,15 @@ function CalendarPageInner() {
     const next = serviceIds.filter((_, i) => i !== index);
     setServiceIds(next);
     recomputeEnd(next, start);
+  }
+
+  function handleMoveService(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= serviceIds.length) return;
+    const next = [...serviceIds];
+    [next[index], next[target]] = [next[target], next[index]];
+    setServiceIds(next);
+    // Reordering doesn't change total duration, so no need to recompute end.
   }
 
   function handleStartChange(newStart: string) {
@@ -314,11 +325,14 @@ function CalendarPageInner() {
     }
 
     if (serviceIds.length > 0 && appointmentId) {
-      // Display order comes from the Services page's order (services.position),
-      // not from the order services were added here, so no position to store.
-      const { error: linkError } = await supabase
-        .from("appointment_services")
-        .insert(serviceIds.map((service_id) => ({ appointment_id: appointmentId, service_id })));
+      // Store this booking's own order, set by the ↑/↓ controls.
+      const { error: linkError } = await supabase.from("appointment_services").insert(
+        serviceIds.map((service_id, position) => ({
+          appointment_id: appointmentId,
+          service_id,
+          position,
+        }))
+      );
       if (linkError) {
         setError(linkError.message);
         return;
@@ -412,6 +426,11 @@ function CalendarPageInner() {
     s.name.toLowerCase().includes(serviceSearch.trim().toLowerCase())
   );
 
+  const selectedCustomer = customers.find((c) => c.id === customerId) || null;
+  const customerSearchResults = customers.filter((c) =>
+    customerFullName(c).toLowerCase().includes(customerSearch.trim().toLowerCase())
+  );
+
   const appointmentForm = (
     <form onSubmit={handleSave}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -428,14 +447,51 @@ function CalendarPageInner() {
         </div>
         <div className="field">
           <label>Customer</label>
-          <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-            <option value="">— none —</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.full_name}
-              </option>
-            ))}
-          </select>
+          {selectedCustomer ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ flex: 1 }}>{customerFullName(selectedCustomer)}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerId("");
+                  setCustomerSearch("");
+                }}
+              >
+                Change
+              </button>
+            </div>
+          ) : (
+            <div style={{ position: "relative" }}>
+              <input
+                type="text"
+                placeholder="Search customers…"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+              />
+              {(customerSearch.length > 0 || customers.length <= 8) && (
+                <div className="service-search-results">
+                  {customerSearchResults.length === 0 && (
+                    <p style={{ fontSize: 13, color: "#888", margin: "6px 10px" }}>
+                      No matching customers.
+                    </p>
+                  )}
+                  {customerSearchResults.map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      className="service-search-result"
+                      onClick={() => {
+                        setCustomerId(c.id);
+                        setCustomerSearch("");
+                      }}
+                    >
+                      {customerFullName(c)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="field" style={{ gridColumn: "1 / -1" }}>
@@ -455,22 +511,32 @@ function CalendarPageInner() {
                     <span className="service-order-name">
                       {svc.name} ({svc.duration_minutes}m)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveService(index)}
-                      title="Remove"
-                      style={{
-                        color: "#c0392b",
-                        border: "1px solid #ddd",
-                        background: "#fff",
-                        borderRadius: 4,
-                        width: 26,
-                        height: 26,
-                        cursor: "pointer",
-                      }}
-                    >
-                      ×
-                    </button>
+                    <div className="service-order-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveService(index, -1)}
+                        disabled={index === 0}
+                        title="Move up"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveService(index, 1)}
+                        disabled={index === serviceIds.length - 1}
+                        title="Move down"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveService(index)}
+                        title="Remove"
+                        style={{ color: "#c0392b" }}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                 );
               })}

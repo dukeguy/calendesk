@@ -14,7 +14,8 @@ create table if not exists staff (
 
 create table if not exists customers (
   id uuid primary key default gen_random_uuid(),
-  full_name text not null,
+  first_name text not null,
+  last_name text,
   email text,
   phone text,
   notes text,
@@ -49,12 +50,12 @@ create table if not exists appointments (
   created_at timestamptz not null default now()
 );
 
--- An appointment can have one or more services booked on it. Display order
--- follows services.position (set on the Services page), not anything
--- stored per-booking.
+-- An appointment can have one or more services booked on it, in a chosen
+-- order (position) that's specific to that booking.
 create table if not exists appointment_services (
   appointment_id uuid not null references appointments (id) on delete cascade,
   service_id uuid not null references services (id) on delete cascade,
+  position int not null default 0,
   primary key (appointment_id, service_id)
 );
 

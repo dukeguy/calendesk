@@ -25,12 +25,17 @@ export type Staff = {
 
 export type Customer = {
   id: string;
-  full_name: string;
+  first_name: string;
+  last_name: string | null;
   email: string | null;
   phone: string | null;
   notes: string | null;
   created_at: string;
 };
+
+export function customerFullName(c: Pick<Customer, "first_name" | "last_name">): string {
+  return [c.first_name, c.last_name].filter(Boolean).join(" ");
+}
 
 export type Service = {
   id: string;
