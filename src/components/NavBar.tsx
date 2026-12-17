@@ -22,9 +22,12 @@ export default function NavBar() {
         {isAdmin && <Link href="/staff">Staff</Link>}
         {isAdmin && <Link href="/services">Services</Link>}
       </div>
-      <button onClick={handleSignOut} className="navbar-signout">
-        Sign out
-      </button>
+      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+        <Link href="/account">My account</Link>
+        <button onClick={handleSignOut} className="navbar-signout">
+          Sign out
+        </button>
+      </div>
     </nav>
   );
 }

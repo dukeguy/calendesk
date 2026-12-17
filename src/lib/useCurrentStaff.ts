@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase, Staff } from "@/lib/supabaseClient";
 
 /**
@@ -15,40 +15,31 @@ export function useCurrentStaff() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-    async function load() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        if (!cancelled) {
-          setStaff(null);
-          setLoading(false);
-        }
-        return;
-      }
-
-      const { data } = await supabase.from("staff").select("*").eq("user_id", user.id).maybeSingle();
-
-      if (!cancelled) {
-        setStaff(data ?? null);
-        setLoading(false);
-      }
+    if (!user) {
+      setStaff(null);
+      setLoading(false);
+      return;
     }
 
-    load();
-    return () => {
-      cancelled = true;
-    };
+    const { data } = await supabase.from("staff").select("*").eq("user_id", user.id).maybeSingle();
+    setStaff(data ?? null);
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return {
     staff,
     loading,
     isAdmin: staff?.role === "admin",
     isKiosk: staff?.role === "kiosk",
+    refresh: load,
   };
 }

@@ -105,6 +105,37 @@ create policy "Admin update access" on staff
 create policy "Admin delete access" on staff
   for delete using (is_current_user_admin());
 
+-- Lets a staff member update their OWN row (e.g. to set their own PIN),
+-- without giving them write access to anyone else's. A trigger below stops
+-- this being used to self-promote to admin or re-point a login.
+create policy "Self update access" on staff
+  for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create or replace function staff_prevent_self_privilege_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not is_current_user_admin() then
+    if new.role is distinct from old.role then
+      raise exception 'Only an admin can change a staff member''s role.';
+    end if;
+    if new.user_id is distinct from old.user_id then
+      raise exception 'Only an admin can change which login a staff member is linked to.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists staff_prevent_self_privilege_escalation_trg on staff;
+create trigger staff_prevent_self_privilege_escalation_trg
+  before update on staff
+  for each row
+  execute function staff_prevent_self_privilege_escalation();
+
 create policy "Authenticated read access" on services
   for select using (auth.role() = 'authenticated');
 create policy "Admin write access" on services
