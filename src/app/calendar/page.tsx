@@ -1422,8 +1422,8 @@ function CalendarPageInner() {
         className="page calendar-compact"
         style={
           isDayView
-            ? { maxWidth: 1100, flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
-            : { maxWidth: 1100 }
+            ? { maxWidth: "none", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
+            : { maxWidth: "none" }
         }
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
