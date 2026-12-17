@@ -13,8 +13,9 @@ create table if not exists staff (
   user_id uuid references auth.users(id) on delete set null,
   -- admin: full access. staff/kiosk: calendar + customers only (see the RLS
   -- policies below) — kiosk additionally requires a PIN to confirm each
-  -- save, enforced by the app and logged in kiosk_action_log.
-  role text not null default 'staff' check (role in ('admin', 'staff', 'kiosk')),
+  -- save, enforced by the app and logged in kiosk_action_log. none: no
+  -- access at all (temporarily disabled), enforced by the RLS policies.
+  role text not null default 'staff' check (role in ('admin', 'staff', 'kiosk', 'none')),
   created_at timestamptz not null default now()
 );
 
@@ -96,6 +97,22 @@ as $$
   );
 $$;
 
+-- "none" is a deliberately-assigned role (set from the Staff page) for
+-- temporarily shutting off someone's access without deleting their login or
+-- staff record. staff/services stay readable regardless (see their own
+-- policies below) — everything else checks this.
+create or replace function is_current_user_blocked()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from staff s where s.user_id = auth.uid() and s.role = 'none'
+  );
+$$;
+
 create policy "Authenticated read access" on staff
   for select using (auth.role() = 'authenticated');
 create policy "Admin write access" on staff
@@ -146,19 +163,25 @@ create policy "Admin delete access" on services
   for delete using (is_current_user_admin());
 
 create policy "Authenticated read access" on customers
-  for select using (auth.role() = 'authenticated');
+  for select using (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Authenticated insert access" on customers
-  for insert with check (auth.role() = 'authenticated');
+  for insert with check (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Authenticated update access" on customers
-  for update using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+  for update
+  using (auth.role() = 'authenticated' and not is_current_user_blocked())
+  with check (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Admin delete access" on customers
   for delete using (is_current_user_admin());
 
 create policy "Authenticated full access" on appointments
-  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+  for all
+  using (auth.role() = 'authenticated' and not is_current_user_blocked())
+  with check (auth.role() = 'authenticated' and not is_current_user_blocked());
 
 create policy "Authenticated full access" on appointment_services
-  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+  for all
+  using (auth.role() = 'authenticated' and not is_current_user_blocked())
+  with check (auth.role() = 'authenticated' and not is_current_user_blocked());
 
 -- A record of every save a kiosk device makes (which staff member's PIN
 -- confirmed it), so an admin can see who did what from a shared device.
@@ -175,7 +198,7 @@ create table if not exists kiosk_action_log (
 alter table kiosk_action_log enable row level security;
 
 create policy "Authenticated insert access" on kiosk_action_log
-  for insert with check (auth.role() = 'authenticated');
+  for insert with check (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Admin read access" on kiosk_action_log
   for select using (is_current_user_admin());
 
@@ -221,7 +244,7 @@ alter table staff_weekly_shifts enable row level security;
 alter table staff_shift_overrides enable row level security;
 
 create policy "Authenticated read access" on staff_weekly_shifts
-  for select using (auth.role() = 'authenticated');
+  for select using (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Admin write access" on staff_weekly_shifts
   for insert with check (is_current_user_admin());
 create policy "Admin update access" on staff_weekly_shifts
@@ -230,7 +253,7 @@ create policy "Admin delete access" on staff_weekly_shifts
   for delete using (is_current_user_admin());
 
 create policy "Authenticated read access" on staff_shift_overrides
-  for select using (auth.role() = 'authenticated');
+  for select using (auth.role() = 'authenticated' and not is_current_user_blocked());
 create policy "Admin write access" on staff_shift_overrides
   for insert with check (is_current_user_admin());
 create policy "Admin update access" on staff_shift_overrides

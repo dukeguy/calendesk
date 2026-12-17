@@ -15,7 +15,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const supabase = createClient(supabaseUrl ?? "", supabaseAnonKey ?? "");
 
-export type StaffRole = "admin" | "staff" | "kiosk";
+export type StaffRole = "admin" | "staff" | "kiosk" | "none";
 
 export type Staff = {
   id: string;

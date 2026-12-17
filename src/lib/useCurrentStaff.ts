@@ -40,6 +40,10 @@ export function useCurrentStaff() {
     loading,
     isAdmin: staff?.role === "admin",
     isKiosk: staff?.role === "kiosk",
+    // "none" is a deliberately-assigned role (set from the Staff page) for
+    // temporarily shutting off someone's access without deleting their
+    // login or staff record — distinct from simply not being linked yet.
+    isBlocked: staff?.role === "none",
     refresh: load,
   };
 }

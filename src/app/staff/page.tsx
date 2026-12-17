@@ -224,6 +224,7 @@ function StaffPageInner() {
                   <option value="admin">Admin — full access</option>
                   <option value="staff">Staff — calendar + customers only</option>
                   <option value="kiosk">Kiosk — calendar + customers, PIN required to save</option>
+                  <option value="none">None — no access (temporarily disabled)</option>
                 </select>
               </div>
               <div style={{ display: "flex", gap: 10 }}>

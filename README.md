@@ -52,10 +52,13 @@ already includes both):
     `staff_shift_overrides` (one-off extra working dates or time off), both
     readable by everyone signed in and writable only by admins. Powers the
     new `/shifts` page and the Calendar's per-staff columns/rows.
+11. [`supabase/migrations/012_staff_none_role.sql`](./supabase/migrations/012_staff_none_role.sql)
+    — adds a fourth role, `none` (see "Access levels" below), and closes off
+    customers, appointments and shift data to anyone set to it.
 
 ## Access levels
 
-Each staff member has one of three roles, enforced both in the app and in
+Each staff member has one of four roles, enforced both in the app and in
 the database:
 
 - **admin** — full access to everything, including the Staff, Services and
@@ -70,6 +73,13 @@ the database:
   timestamp) — admins can query this table directly in Supabase to see a
   log of what was done from the kiosk and by whom; there's no page for it
   in the app yet.
+- **none** — no access at all. For temporarily switching someone off (on
+  leave, under review, etc.) without deleting their login, staff record, PIN
+  or shift history. Logging in just shows an "Access restricted" page with
+  a sign-out button; the database itself blocks every read/write to
+  customers, appointments and shifts regardless of what the app shows, so
+  this can't be bypassed by calling the API directly either. A `none` user
+  can't switch themselves back on — only an admin can change a role.
 
 Set a staff member's role from their Add/Edit form on the Staff page.
 
