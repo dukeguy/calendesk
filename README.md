@@ -141,6 +141,18 @@ connected (which it already is).
     (down to 5-minute increments). Clicking inside a staff member's column
     defaults a new booking to them.
 
+    These per-staff columns use FullCalendar's "Resource Time Grid" feature,
+    which is part of FullCalendar Premium/Scheduler — a paid add-on for
+    commercial use. This project is currently running it unlicensed (a
+    deliberate, known choice, not a bug): it works fully, but shows FullCalendar's
+    own "Your license key is invalid" notice in the bottom-left corner of
+    Day view. Revisit this later by either buying a FullCalendar Premium
+    license (then set `schedulerLicenseKey` on the `<FullCalendar>` in
+    `src/app/calendar/page.tsx`), rebuilding Day view as a custom grid (no
+    cost, but loses native drag-to-reschedule/resize there), or dropping to
+    FullCalendar's free single-column day view (no cost, loses the
+    per-staff columns).
+
   Double-click a time slot (or the "New appointment" button) opens a popup
   to book: search and pick a customer (type to filter by first + last name),
   pick staff, search and add one or more services (type to filter — results

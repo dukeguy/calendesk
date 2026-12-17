@@ -41,6 +41,11 @@ a:hover {
   cursor: pointer;
 }
 
+.navbar-welcome {
+  font-size: 13px;
+  color: #666;
+}
+
 .page {
   max-width: 960px;
   margin: 0 auto;

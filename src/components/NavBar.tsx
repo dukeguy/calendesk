@@ -7,7 +7,8 @@ import { useCurrentStaff } from "@/lib/useCurrentStaff";
 
 export default function NavBar() {
   const router = useRouter();
-  const { isAdmin } = useCurrentStaff();
+  const { staff, isAdmin } = useCurrentStaff();
+  const firstName = staff?.full_name?.trim().split(/\s+/)[0];
 
   async function handleSignOut() {
     await supabase.auth.signOut();
@@ -24,6 +25,7 @@ export default function NavBar() {
         {isAdmin && <Link href="/shifts">Shifts</Link>}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+        {firstName && <span className="navbar-welcome">Welcome, {firstName}</span>}
         <Link href="/account">My account</Link>
         <button onClick={handleSignOut} className="navbar-signout">
           Sign out
