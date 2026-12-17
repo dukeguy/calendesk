@@ -1422,7 +1422,22 @@ function CalendarPageInner() {
         className="page calendar-compact"
         style={
           isDayView
-            ? { maxWidth: "none", flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
+            ? {
+                maxWidth: "none",
+                // The base .page class sets `margin: 0 auto` — fine for an
+                // ordinary block, but inside this flex column it makes the
+                // page shrink to its content width and center itself rather
+                // than stretch, since cross-axis auto margins win over
+                // flexbox's default stretch. Cancel it out and stretch
+                // explicitly.
+                margin: 0,
+                width: "100%",
+                flex: "1 1 auto",
+                minHeight: 0,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }
             : { maxWidth: "none" }
         }
       >
