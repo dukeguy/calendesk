@@ -117,8 +117,10 @@ connected (which it already is).
   "Login" column for that staff member. This is just a record of which
   login belongs to which staff member — it doesn't yet change what a
   logged-in staff member can see or do.
-- `/customers` — list + add-new form, with separate First Name / Last Name
-  fields.
+- `/customers` — list + add/edit form, with separate First Name / Last Name
+  fields. Paged (50 at a time) with a search box (matches name, email or
+  phone) — both run as a database query, not a client-side filter, since
+  this is meant to scale to thousands of customers.
 - `/services` — list + add-new form. Services are grouped into cards by
   category; drag a service up/down within its own category's list to
   reorder it (services can't be dragged into a different category's group).

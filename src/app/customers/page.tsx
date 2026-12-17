@@ -8,6 +8,8 @@ import { supabase, Customer, Staff } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 
+const PAGE_SIZE = 50;
+
 function Modal({
   title,
   onClose,
@@ -35,6 +37,10 @@ function Modal({
 function CustomersPageInner() {
   const { isAdmin, isKiosk } = useCurrentStaff();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(0);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -46,20 +52,47 @@ function CustomersPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
 
+  // Debounce the search box so we're not re-querying on every keystroke, and
+  // jump back to page 1 whenever the search term actually changes.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
   async function load() {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .order("first_name", { ascending: true });
+
+    let query = supabase.from("customers").select("*", { count: "exact" });
+
+    if (search) {
+      // Over 3,000 customers is too many to filter client-side, so this is
+      // matched in the database instead.
+      const term = `%${search.replace(/[%_]/g, "\\$&")}%`;
+      query = query.or(
+        `first_name.ilike.${term},last_name.ilike.${term},email.ilike.${term},phone.ilike.${term}`
+      );
+    }
+
+    const from = page * PAGE_SIZE;
+    const { data, error, count } = await query
+      .order("first_name", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
     if (error) setError(error.message);
-    else setCustomers(data ?? []);
+    else {
+      setCustomers(data ?? []);
+      setTotalCount(count ?? 0);
+    }
     setLoading(false);
   }
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, search]);
 
   function openAddForm() {
     setEditingId(null);
@@ -141,6 +174,10 @@ function CustomersPageInner() {
     else load();
   }
 
+  const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const rangeStart = totalCount === 0 ? 0 : page * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(totalCount, (page + 1) * PAGE_SIZE);
+
   return (
     <>
       <NavBar />
@@ -152,6 +189,14 @@ function CustomersPageInner() {
           </button>
         </div>
         {error && <p className="error-text">{error}</p>}
+
+        <div className="field" style={{ maxWidth: 360 }}>
+          <input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search by name, email or phone…"
+          />
+        </div>
 
         {formOpen && (
           <Modal title={editingId ? "Edit customer" : "Add customer"} onClose={closeForm}>
@@ -205,39 +250,75 @@ function CustomersPageInner() {
           {loading ? (
             <p>Loading…</p>
           ) : customers.length === 0 ? (
-            <p>No customers added yet.</p>
+            <p>{search ? "No customers match that search." : "No customers added yet."}</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>First Name</th>
-                  <th>Last Name</th>
-                  <th>Email</th>
-                  <th>Phone</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {customers.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.first_name}</td>
-                    <td>{c.last_name}</td>
-                    <td>{c.email}</td>
-                    <td>{c.phone}</td>
-                    <td style={{ display: "flex", gap: 6 }}>
-                      <button type="button" onClick={() => openEditForm(c)}>
-                        Edit
-                      </button>
-                      {isAdmin && (
-                        <button type="button" onClick={() => handleDelete(c.id)}>
-                          Remove
-                        </button>
-                      )}
-                    </td>
+            <>
+              <table>
+                <thead>
+                  <tr>
+                    <th>First Name</th>
+                    <th>Last Name</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {customers.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.first_name}</td>
+                      <td>{c.last_name}</td>
+                      <td>{c.email}</td>
+                      <td>{c.phone}</td>
+                      <td style={{ display: "flex", gap: 6 }}>
+                        <button type="button" onClick={() => openEditForm(c)}>
+                          Edit
+                        </button>
+                        {isAdmin && (
+                          <button type="button" onClick={() => handleDelete(c.id)}>
+                            Remove
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: 12,
+                  fontSize: 14,
+                  color: "#666",
+                }}
+              >
+                <span>
+                  {rangeStart}–{rangeEnd} of {totalCount}
+                </span>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    disabled={page === 0}
+                  >
+                    Previous
+                  </button>
+                  <span>
+                    Page {page + 1} of {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                    disabled={page + 1 >= pageCount}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       </div>

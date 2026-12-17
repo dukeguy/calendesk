@@ -107,7 +107,6 @@ function CalendarPageInner() {
   const { isKiosk } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
@@ -162,7 +161,14 @@ function CalendarPageInner() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
+  const [selectedCustomerName, setSelectedCustomerName] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
+  // Customer search results come straight from the database as the user
+  // types — there are thousands of customers, far too many to load and
+  // filter in the browser (that was also why some customers appeared to be
+  // "missing": the old full-list query was silently capped at 1,000 rows).
+  const [customerSearchResults, setCustomerSearchResults] = useState<Customer[]>([]);
+  const [customerSearchLoading, setCustomerSearchLoading] = useState(false);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
@@ -172,13 +178,11 @@ function CalendarPageInner() {
   const lastClickRef = useRef<{ time: number; dateStr: string } | null>(null);
 
   async function loadReferenceData() {
-    const [s, c, sv] = await Promise.all([
+    const [s, sv] = await Promise.all([
       supabase.from("staff").select("*").order("full_name"),
-      supabase.from("customers").select("*").order("first_name"),
       supabase.from("services").select("*").order("position", { ascending: true }),
     ]);
     setStaff(s.data ?? []);
-    setCustomers(c.data ?? []);
     setServices(sv.data ?? []);
   }
 
@@ -248,6 +252,35 @@ function CalendarPageInner() {
     loadAppointments();
   }, []);
 
+  // Search the database for matching customers as the user types (debounced),
+  // rather than filtering a client-side list — there are thousands of
+  // customers, so loading them all isn't practical.
+  useEffect(() => {
+    const term = customerSearch.trim();
+    if (term.length < 2) {
+      setCustomerSearchResults([]);
+      setCustomerSearchLoading(false);
+      return;
+    }
+
+    setCustomerSearchLoading(true);
+    const timer = setTimeout(async () => {
+      const escaped = `%${term.replace(/[%_]/g, "\\$&")}%`;
+      const { data } = await supabase
+        .from("customers")
+        .select("*")
+        .or(
+          `first_name.ilike.${escaped},last_name.ilike.${escaped},email.ilike.${escaped},phone.ilike.${escaped}`
+        )
+        .order("first_name")
+        .limit(20);
+      setCustomerSearchResults(data ?? []);
+      setCustomerSearchLoading(false);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [customerSearch]);
+
   function totalDurationFor(ids: string[]): number {
     return ids.reduce((sum, id) => {
       const svc = services.find((s) => s.id === id);
@@ -266,7 +299,9 @@ function CalendarPageInner() {
     setEditingId(null);
     setStaffId("");
     setCustomerId("");
+    setSelectedCustomerName("");
     setCustomerSearch("");
+    setCustomerSearchResults([]);
     setServiceIds([]);
     setServiceSearch("");
     setStart("");
@@ -294,13 +329,16 @@ function CalendarPageInner() {
     const props = ev.extendedProps as {
       staffId: string | null;
       customerId: string | null;
+      customerName?: string;
       serviceIds: string[];
     };
 
     setEditingId(ev.id);
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
+    setSelectedCustomerName(props.customerName ?? "");
     setCustomerSearch("");
+    setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
     setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
@@ -563,11 +601,6 @@ function CalendarPageInner() {
     .map((id) => services.find((s) => s.id === id))
     .filter((s): s is Service => Boolean(s));
 
-  const selectedCustomer = customers.find((c) => c.id === customerId) || null;
-  const customerSearchResults = customers.filter((c) =>
-    customerFullName(c).toLowerCase().includes(customerSearch.trim().toLowerCase())
-  );
-
   const appointmentForm = (
     <form onSubmit={handleSave}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -584,14 +617,16 @@ function CalendarPageInner() {
         </div>
         <div className="field">
           <label>Customer</label>
-          {selectedCustomer ? (
+          {customerId && selectedCustomerName ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ flex: 1 }}>{customerFullName(selectedCustomer)}</span>
+              <span style={{ flex: 1 }}>{selectedCustomerName}</span>
               <button
                 type="button"
                 onClick={() => {
                   setCustomerId("");
+                  setSelectedCustomerName("");
                   setCustomerSearch("");
+                  setCustomerSearchResults([]);
                 }}
               >
                 Change
@@ -601,30 +636,40 @@ function CalendarPageInner() {
             <div style={{ position: "relative" }}>
               <input
                 type="text"
-                placeholder="Search customers…"
+                placeholder="Search customers (name, email or phone)…"
                 value={customerSearch}
                 onChange={(e) => setCustomerSearch(e.target.value)}
               />
-              {(customerSearch.length > 0 || customers.length <= 8) && (
+              {customerSearch.trim().length > 0 && customerSearch.trim().length < 2 && (
+                <p style={{ fontSize: 12, color: "#888", margin: "4px 2px 0" }}>
+                  Keep typing — at least 2 characters.
+                </p>
+              )}
+              {customerSearch.trim().length >= 2 && (
                 <div className="service-search-results">
-                  {customerSearchResults.length === 0 && (
+                  {customerSearchLoading ? (
+                    <p style={{ fontSize: 13, color: "#888", margin: "6px 10px" }}>Searching…</p>
+                  ) : customerSearchResults.length === 0 ? (
                     <p style={{ fontSize: 13, color: "#888", margin: "6px 10px" }}>
                       No matching customers.
                     </p>
+                  ) : (
+                    customerSearchResults.map((c) => (
+                      <button
+                        type="button"
+                        key={c.id}
+                        className="service-search-result"
+                        onClick={() => {
+                          setCustomerId(c.id);
+                          setSelectedCustomerName(customerFullName(c));
+                          setCustomerSearch("");
+                          setCustomerSearchResults([]);
+                        }}
+                      >
+                        {customerFullName(c)}
+                      </button>
+                    ))
                   )}
-                  {customerSearchResults.map((c) => (
-                    <button
-                      type="button"
-                      key={c.id}
-                      className="service-search-result"
-                      onClick={() => {
-                        setCustomerId(c.id);
-                        setCustomerSearch("");
-                      }}
-                    >
-                      {customerFullName(c)}
-                    </button>
-                  ))}
                 </div>
               )}
             </div>
