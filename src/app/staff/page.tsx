@@ -2,8 +2,9 @@
 
 import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
+import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
-import { supabase, Staff } from "@/lib/supabaseClient";
+import { supabase, Staff, StaffRole } from "@/lib/supabaseClient";
 
 function Modal({
   title,
@@ -38,6 +39,7 @@ function StaffPageInner() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
+  const [role, setRole] = useState<StaffRole>("staff");
   const [error, setError] = useState<string | null>(null);
   const [editingUserIdFor, setEditingUserIdFor] = useState<string | null>(null);
   const [userIdDraft, setUserIdDraft] = useState("");
@@ -65,6 +67,7 @@ function StaffPageInner() {
     setEmail("");
     setPhone("");
     setPin("");
+    setRole("staff");
     setError(null);
     setFormOpen(true);
   }
@@ -75,6 +78,7 @@ function StaffPageInner() {
     setEmail(s.email ?? "");
     setPhone(s.phone ?? "");
     setPin(s.pin ?? "");
+    setRole(s.role);
     setError(null);
     setFormOpen(true);
   }
@@ -98,6 +102,7 @@ function StaffPageInner() {
       email: email || null,
       phone: phone || null,
       pin: pin || null,
+      role,
     };
 
     const { error } = editingId
@@ -213,6 +218,14 @@ function StaffPageInner() {
                   placeholder="e.g. 1234"
                 />
               </div>
+              <div className="field">
+                <label>Access level</label>
+                <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)}>
+                  <option value="admin">Admin — full access</option>
+                  <option value="staff">Staff — calendar + customers only</option>
+                  <option value="kiosk">Kiosk — calendar + customers, PIN required to save</option>
+                </select>
+              </div>
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="submit" className="primary">
                   {editingId ? "Save changes" : "Add"}
@@ -237,6 +250,7 @@ function StaffPageInner() {
                   <th>Name</th>
                   <th>Email</th>
                   <th>Phone</th>
+                  <th>Role</th>
                   <th>PIN</th>
                   <th>Login</th>
                   <th></th>
@@ -248,6 +262,7 @@ function StaffPageInner() {
                     <td>{s.full_name}</td>
                     <td>{s.email}</td>
                     <td>{s.phone}</td>
+                    <td style={{ textTransform: "capitalize" }}>{s.role}</td>
                     <td>{s.pin ?? "—"}</td>
                     <td>
                       {editingUserIdFor === s.id ? (
@@ -298,7 +313,9 @@ function StaffPageInner() {
 export default function StaffPage() {
   return (
     <AuthGuard>
-      <StaffPageInner />
+      <AdminGuard>
+        <StaffPageInner />
+      </AdminGuard>
     </AuthGuard>
   );
 }

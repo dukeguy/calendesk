@@ -2,6 +2,7 @@
 
 import { useEffect, useState, FormEvent, DragEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
+import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Service } from "@/lib/supabaseClient";
 import { CATEGORIES, groupByCategory } from "@/lib/categories";
@@ -269,7 +270,9 @@ function ServicesPageInner() {
 export default function ServicesPage() {
   return (
     <AuthGuard>
-      <ServicesPageInner />
+      <AdminGuard>
+        <ServicesPageInner />
+      </AdminGuard>
     </AuthGuard>
   );
 }

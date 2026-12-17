@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { useCurrentStaff } from "@/lib/useCurrentStaff";
 
 export default function NavBar() {
   const router = useRouter();
+  const { isAdmin } = useCurrentStaff();
 
   async function handleSignOut() {
     await supabase.auth.signOut();
@@ -16,9 +18,9 @@ export default function NavBar() {
     <nav className="navbar">
       <div className="navbar-links">
         <Link href="/calendar">Calendar</Link>
-        <Link href="/staff">Staff</Link>
         <Link href="/customers">Customers</Link>
-        <Link href="/services">Services</Link>
+        {isAdmin && <Link href="/staff">Staff</Link>}
+        {isAdmin && <Link href="/services">Services</Link>}
       </div>
       <button onClick={handleSignOut} className="navbar-signout">
         Sign out

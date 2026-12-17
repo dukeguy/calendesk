@@ -1,19 +1,50 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
-import { supabase, Customer } from "@/lib/supabaseClient";
+import PinConfirmModal from "@/components/PinConfirmModal";
+import { supabase, Customer, Staff } from "@/lib/supabaseClient";
+import { useCurrentStaff } from "@/lib/useCurrentStaff";
+import { logKioskAction } from "@/lib/logKioskAction";
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 style={{ margin: 0 }}>{title}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function CustomersPageInner() {
+  const { isAdmin, isKiosk } = useCurrentStaff();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pinOpen, setPinOpen] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -30,28 +61,76 @@ function CustomersPageInner() {
     load();
   }, []);
 
-  async function handleAdd(e: FormEvent) {
+  function openAddForm() {
+    setEditingId(null);
+    setFirstName("");
+    setLastName("");
+    setEmail("");
+    setPhone("");
+    setNotes("");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function openEditForm(c: Customer) {
+    setEditingId(c.id);
+    setFirstName(c.first_name);
+    setLastName(c.last_name ?? "");
+    setEmail(c.email ?? "");
+    setPhone(c.phone ?? "");
+    setNotes(c.notes ?? "");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+  }
+
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
-    const { error } = await supabase.from("customers").insert({
+    // A kiosk device has no personal login — a real staff member must
+    // confirm this save with their own PIN before it happens.
+    if (isKiosk) {
+      setPinOpen(true);
+      return;
+    }
+
+    performSave();
+  }
+
+  async function performSave(confirmedBy?: Staff) {
+    setPinOpen(false);
+
+    const payload = {
       first_name: firstName,
       last_name: lastName || null,
       email: email || null,
       phone: phone || null,
       notes: notes || null,
-    });
+    };
+
+    const { data, error } = editingId
+      ? await supabase.from("customers").update(payload).eq("id", editingId).select("id").single()
+      : await supabase.from("customers").insert(payload).select("id").single();
 
     if (error) {
       setError(error.message);
       return;
     }
 
-    setFirstName("");
-    setLastName("");
-    setEmail("");
-    setPhone("");
-    setNotes("");
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: editingId ? "customer_update" : "customer_create",
+        recordId: data?.id,
+      });
+    }
+
+    closeForm();
     load();
   }
 
@@ -66,37 +145,61 @@ function CustomersPageInner() {
     <>
       <NavBar />
       <div className="page">
-        <h1>Customers</h1>
-
-        <form onSubmit={handleAdd} className="card">
-          <h3 style={{ marginTop: 0 }}>Add customer</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field">
-              <label>First name</label>
-              <input value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
-            </div>
-            <div className="field">
-              <label>Last name</label>
-              <input value={lastName} onChange={(e) => setLastName(e.target.value)} />
-            </div>
-          </div>
-          <div className="field">
-            <label>Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Phone</label>
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Notes</label>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
-          </div>
-          {error && <p className="error-text">{error}</p>}
-          <button type="submit" className="primary">
-            Add
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h1>Customers</h1>
+          <button className="primary" onClick={openAddForm}>
+            Add customer
           </button>
-        </form>
+        </div>
+        {error && <p className="error-text">{error}</p>}
+
+        {formOpen && (
+          <Modal title={editingId ? "Edit customer" : "Add customer"} onClose={closeForm}>
+            <form onSubmit={handleSubmit}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>First name</label>
+                  <input
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>Last name</label>
+                  <input value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                </div>
+              </div>
+              <div className="field">
+                <label>Email</label>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Phone</label>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Notes</label>
+                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="submit" className="primary">
+                  {editingId ? "Save changes" : "Add"}
+                </button>
+                <button type="button" onClick={closeForm}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+
+        {pinOpen && (
+          <PinConfirmModal
+            onConfirm={(staff) => performSave(staff)}
+            onCancel={() => setPinOpen(false)}
+          />
+        )}
 
         <div className="card">
           {loading ? (
@@ -121,8 +224,15 @@ function CustomersPageInner() {
                     <td>{c.last_name}</td>
                     <td>{c.email}</td>
                     <td>{c.phone}</td>
-                    <td>
-                      <button onClick={() => handleDelete(c.id)}>Remove</button>
+                    <td style={{ display: "flex", gap: 6 }}>
+                      <button type="button" onClick={() => openEditForm(c)}>
+                        Edit
+                      </button>
+                      {isAdmin && (
+                        <button type="button" onClick={() => handleDelete(c.id)}>
+                          Remove
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

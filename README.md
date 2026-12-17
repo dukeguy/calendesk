@@ -36,6 +36,36 @@ already includes both):
 7. [`supabase/migrations/007_staff_user_id.sql`](./supabase/migrations/007_staff_user_id.sql)
    — adds a `user_id` column to `staff`, linking a staff row to their Supabase
    Auth login (one login per staff member).
+8. [`supabase/migrations/008_staff_roles.sql`](./supabase/migrations/008_staff_roles.sql)
+   — adds a `role` column to `staff` (`admin` / `staff` / `kiosk`). **Every
+   existing staff member is set to `admin`** by this migration, so nobody
+   loses access they already had — change roles afterwards on the Staff page.
+9. [`supabase/migrations/009_rbac_policies_and_audit_log.sql`](./supabase/migrations/009_rbac_policies_and_audit_log.sql)
+   — enforces access levels in the database itself (not just the app's
+   screens — see "Access levels" below), and adds a `kiosk_action_log` table.
+   **Before running this one**, make sure your own login is linked to a
+   staff row with role `admin` (Staff page → Login column), or you'll lock
+   yourself out of the Staff/Services admin screens until you fix it via the
+   SQL editor (which always bypasses these rules).
+
+## Access levels
+
+Each staff member has one of three roles, enforced both in the app and in
+the database:
+
+- **admin** — full access to everything, including the Staff and Services
+  admin screens.
+- **staff** — normal use of the Calendar and Customers screens (view, add,
+  edit, delete bookings and customers), but no access to Staff or Services.
+- **kiosk** — same as `staff`, but meant for a shared walk-up device with no
+  personal login: every save on the Calendar or Customers screens first asks
+  for a 4-digit PIN, which must match a real staff member's PIN. That
+  confirmation is recorded in `kiosk_action_log` (staff member, action,
+  timestamp) — admins can query this table directly in Supabase to see a
+  log of what was done from the kiosk and by whom; there's no page for it
+  in the app yet.
+
+Set a staff member's role from their Add/Edit form on the Staff page.
 
 ## One-time setup
 

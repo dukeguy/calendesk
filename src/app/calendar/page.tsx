@@ -10,7 +10,10 @@ import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import CategoryBadge from "@/components/CategoryBadge";
+import PinConfirmModal from "@/components/PinConfirmModal";
 import { supabase, Staff, Customer, Service, customerFullName } from "@/lib/supabaseClient";
+import { useCurrentStaff } from "@/lib/useCurrentStaff";
+import { logKioskAction } from "@/lib/logKioskAction";
 import {
   CATEGORIES,
   getCategoryColor,
@@ -91,11 +94,15 @@ function Modal({
 }
 
 function CalendarPageInner() {
+  const { isKiosk } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
+  // confirm whichever of those two actions was just requested.
+  const [pinFor, setPinFor] = useState<"save" | "delete" | null>(null);
 
   // Form state, shared between "new appointment" and "edit appointment" modals.
   // serviceIds is ORDERED — the order the user arranges them in is the order
@@ -310,7 +317,7 @@ function CalendarPageInner() {
     recomputeEnd(serviceIds, newStart);
   }
 
-  async function handleSave(e: FormEvent) {
+  function handleSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -318,6 +325,19 @@ function CalendarPageInner() {
       setError("Start and end time are required.");
       return;
     }
+
+    // A kiosk device has no personal login — a real staff member must
+    // confirm this save with their own PIN before it happens.
+    if (isKiosk) {
+      setPinFor("save");
+      return;
+    }
+
+    performSave();
+  }
+
+  async function performSave(confirmedBy?: Staff) {
+    setPinFor(null);
 
     const payload = {
       staff_id: staffId || null,
@@ -372,19 +392,47 @@ function CalendarPageInner() {
       }
     }
 
+    if (confirmedBy && appointmentId) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: editingId ? "appointment_update" : "appointment_create",
+        recordId: appointmentId,
+      });
+    }
+
     closeForm();
     loadAppointments();
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!editingId) return;
     if (!confirm("Delete this appointment?")) return;
+
+    if (isKiosk) {
+      setPinFor("delete");
+      return;
+    }
+
+    performDelete();
+  }
+
+  async function performDelete(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
 
     const { error } = await supabase.from("appointments").delete().eq("id", editingId);
 
     if (error) {
       setError(error.message);
       return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: "appointment_delete",
+        recordId: editingId,
+      });
     }
 
     closeForm();
@@ -686,6 +734,13 @@ function CalendarPageInner() {
           <Modal title={editingId ? "Edit appointment" : "New appointment"} onClose={closeForm}>
             {appointmentForm}
           </Modal>
+        )}
+
+        {pinFor && (
+          <PinConfirmModal
+            onConfirm={(staff) => (pinFor === "save" ? performSave(staff) : performDelete(staff))}
+            onCancel={() => setPinFor(null)}
+          />
         )}
 
         <div className="legend">
