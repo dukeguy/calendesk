@@ -5,21 +5,31 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import type { EventClickArg, EventInput, EventDropArg, EventContentArg } from "@fullcalendar/core";
+import type {
+  EventClickArg,
+  EventInput,
+  EventDropArg,
+  EventContentArg,
+  DatesSetArg,
+} from "@fullcalendar/core";
 import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
-import CategoryBadge from "@/components/CategoryBadge";
 import PinConfirmModal from "@/components/PinConfirmModal";
 import { supabase, Staff, Customer, Service, customerFullName } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
-import {
-  CATEGORIES,
-  getCategoryColor,
-  getCategoryTextColor,
-  groupByCategory,
-} from "@/lib/categories";
+import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/categories";
+
+// Zoom levels, in minutes per grid slot — larger is more "zoomed out" (more
+// time fits on screen), smaller is more "zoomed in" (finer detail, taller
+// rows). Each divides evenly into 30, so a single 30-minute label interval
+// always lines up with the grid.
+const ZOOM_LEVELS = [60, 30, 15, 10, 5];
+const DEFAULT_ZOOM_MINUTES = 30;
+const DEFAULT_CALENDAR_VIEW = "timeGridWeek";
+const ZOOM_STORAGE_KEY = "calendesk.calendarZoomMinutes";
+const VIEW_STORAGE_KEY = "calendesk.calendarView";
 
 type ServiceRef = {
   id: string;
@@ -103,6 +113,47 @@ function CalendarPageInner() {
   // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
   // confirm whichever of those two actions was just requested.
   const [pinFor, setPinFor] = useState<"save" | "delete" | null>(null);
+
+  // Zoom level (grid minutes per slot) and the current month/week/day view,
+  // remembered per browser. Rendering of FullCalendar itself is held back
+  // (via `prefsReady`) until these are read from localStorage, so it opens
+  // directly in the remembered zoom/view instead of flashing the default
+  // first.
+  const [zoomMinutes, setZoomMinutes] = useState(DEFAULT_ZOOM_MINUTES);
+  const [calendarView, setCalendarView] = useState(DEFAULT_CALENDAR_VIEW);
+  const [prefsReady, setPrefsReady] = useState(false);
+
+  useEffect(() => {
+    const storedZoom = Number(localStorage.getItem(ZOOM_STORAGE_KEY));
+    if (ZOOM_LEVELS.includes(storedZoom)) setZoomMinutes(storedZoom);
+
+    const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
+    if (storedView) setCalendarView(storedView);
+
+    setPrefsReady(true);
+  }, []);
+
+  function handleDatesSet(arg: DatesSetArg) {
+    setCalendarView(arg.view.type);
+    localStorage.setItem(VIEW_STORAGE_KEY, arg.view.type);
+  }
+
+  function zoomIn() {
+    const index = ZOOM_LEVELS.indexOf(zoomMinutes);
+    const next = ZOOM_LEVELS[Math.min(index + 1, ZOOM_LEVELS.length - 1)];
+    setZoomMinutes(next);
+    localStorage.setItem(ZOOM_STORAGE_KEY, String(next));
+  }
+
+  function zoomOut() {
+    const index = ZOOM_LEVELS.indexOf(zoomMinutes);
+    const next = ZOOM_LEVELS[Math.max(index - 1, 0)];
+    setZoomMinutes(next);
+    localStorage.setItem(ZOOM_STORAGE_KEY, String(next));
+  }
+
+  const slotDuration = `00:${String(zoomMinutes).padStart(2, "0")}:00`;
+  const slotLabelInterval = zoomMinutes >= 30 ? `00:${zoomMinutes}:00` : "00:30:00";
 
   // Form state, shared between "new appointment" and "edit appointment" modals.
   // serviceIds is ORDERED — the order the user arranges them in is the order
@@ -743,32 +794,53 @@ function CalendarPageInner() {
           />
         )}
 
-        <div className="legend">
-          {CATEGORIES.map((c) => (
-            <CategoryBadge key={c} category={c} />
-          ))}
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 13, color: "#666" }}>Zoom: {zoomMinutes} min</span>
+          <button
+            type="button"
+            onClick={zoomOut}
+            disabled={zoomMinutes === ZOOM_LEVELS[0]}
+            title="Zoom out"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={zoomIn}
+            disabled={zoomMinutes === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+            title="Zoom in"
+          >
+            +
+          </button>
         </div>
 
         <div className="card">
-          <FullCalendar
-            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-            initialView="timeGridWeek"
-            headerToolbar={{
-              left: "prev,next today",
-              center: "title",
-              right: "dayGridMonth,timeGridWeek,timeGridDay",
-            }}
-            dateClick={handleDateClick}
-            events={events}
-            eventClick={openEditForm}
-            editable={true}
-            eventDrop={handleEventDrop}
-            eventResize={handleEventResize}
-            eventContent={renderEventContent}
-            height="auto"
-            slotMinTime="07:00:00"
-            slotMaxTime="21:00:00"
-          />
+          {!prefsReady ? (
+            <p>Loading…</p>
+          ) : (
+            <FullCalendar
+              plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+              initialView={calendarView}
+              headerToolbar={{
+                left: "prev,next today",
+                center: "title",
+                right: "dayGridMonth,timeGridWeek,timeGridDay",
+              }}
+              datesSet={handleDatesSet}
+              dateClick={handleDateClick}
+              events={events}
+              eventClick={openEditForm}
+              editable={true}
+              eventDrop={handleEventDrop}
+              eventResize={handleEventResize}
+              eventContent={renderEventContent}
+              height="auto"
+              slotMinTime="07:00:00"
+              slotMaxTime="21:00:00"
+              slotDuration={slotDuration}
+              slotLabelInterval={slotLabelInterval}
+            />
+          )}
         </div>
       </div>
     </>
