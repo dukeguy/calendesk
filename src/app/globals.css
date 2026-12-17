@@ -191,6 +191,25 @@ button.primary:disabled {
   opacity: 0.45;
 }
 
+/* A blocked (non-bookable) slot — grey, with its free-text label instead of
+   a customer/service booking — in both the FullCalendar views and the
+   custom Week grid. */
+.fc-event-blocked .fc-event-custom-name {
+  font-style: italic;
+  font-weight: 500;
+}
+
+.week-grid-event-blocked {
+  background: #e4e4e4;
+  border-color: #aaaaaa;
+  color: #555555;
+  font-style: italic;
+}
+
+.week-grid-event-blocked:hover {
+  background: #d8d8d8;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

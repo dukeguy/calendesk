@@ -19,6 +19,7 @@ import {
   Service,
   WeeklyShift,
   ShiftOverride,
+  BlockedTime,
   customerFullName,
 } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
@@ -236,6 +237,7 @@ function Modal({
 function CalendarPageInner() {
   const { isKiosk } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
+  const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [weeklyShifts, setWeeklyShifts] = useState<WeeklyShift[]>([]);
@@ -394,6 +396,16 @@ function CalendarPageInner() {
   const [deleteChoiceOpen, setDeleteChoiceOpen] = useState(false);
   const [pendingDeleteScope, setPendingDeleteScope] = useState<"one" | "series">("one");
 
+  // Blocked-time form state — a separate, much simpler modal from the
+  // appointment one above: just who (optional), when, and a free-text label
+  // shown as a grey box on the calendar instead of a booking.
+  const [blockFormOpen, setBlockFormOpen] = useState(false);
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
+  const [blockStaffId, setBlockStaffId] = useState("");
+  const [blockLabel, setBlockLabel] = useState("");
+  const [blockStart, setBlockStart] = useState("");
+  const [blockEnd, setBlockEnd] = useState("");
+
   async function loadReferenceData() {
     const [s, sv, w, o] = await Promise.all([
       // Order drives the Day view's columns (left to right) and the Week
@@ -483,9 +495,46 @@ function CalendarPageInner() {
     );
   }
 
+  async function loadBlockedTimes() {
+    const { data, error } = await supabase.from("blocked_times").select("*");
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    setBlockedTimes((data ?? []) as BlockedTime[]);
+  }
+
+  // Blocked times are kept separate from `events` (appointments only) and
+  // merged into `allEvents` below — a grey, non-bookable slot with a
+  // free-text label instead of a customer/service booking.
+  const blockedTimeEvents = useMemo<EventInput[]>(
+    () =>
+      blockedTimes.map((b) => ({
+        id: `blocked-${b.id}`,
+        title: b.label || "Blocked",
+        start: b.start_time,
+        end: b.end_time,
+        resourceId: b.staff_id ?? "unassigned",
+        backgroundColor: "#e4e4e4",
+        borderColor: "#aaaaaa",
+        textColor: "#555555",
+        editable: false,
+        extendedProps: {
+          isBlocked: true,
+          blockedId: b.id,
+          staffId: b.staff_id,
+          label: b.label,
+        },
+      })),
+    [blockedTimes]
+  );
+
+  const allEvents = useMemo(() => [...events, ...blockedTimeEvents], [events, blockedTimeEvents]);
+
   useEffect(() => {
     loadReferenceData();
     loadAppointments();
+    loadBlockedTimes();
   }, []);
 
   // Search the database for matching customers as the user types (debounced),
@@ -624,7 +673,106 @@ function CalendarPageInner() {
   }
 
   function openEditForm(click: EventClickArg) {
+    const props = click.event.extendedProps as { isBlocked?: boolean };
+    if (props.isBlocked) {
+      openBlockEditFormFromEvent(click.event);
+      return;
+    }
     openEditFormFromEvent(click.event);
+  }
+
+  function resetBlockForm() {
+    setEditingBlockId(null);
+    setBlockStaffId("");
+    setBlockLabel("");
+    setBlockStart("");
+    setBlockEnd("");
+  }
+
+  function closeBlockForm() {
+    setBlockFormOpen(false);
+    setError(null);
+    resetBlockForm();
+  }
+
+  function openNewBlockForm(initialStart?: Date, initialStaffId?: string) {
+    resetBlockForm();
+    setError(null);
+    if (initialStart) {
+      const startValue = toLocalInputValue(initialStart);
+      setBlockStart(startValue);
+      setBlockEnd(addMinutesToLocalValue(startValue, 30));
+    }
+    if (initialStaffId) setBlockStaffId(initialStaffId);
+    setBlockFormOpen(true);
+  }
+
+  // Shared by both ways of opening an existing blocked time: clicking a
+  // FullCalendar event (Month/Day views) or an entry in the custom Week grid.
+  function openBlockEditFormFromEvent(ev: {
+    start: Date | null;
+    end: Date | null;
+    extendedProps: unknown;
+  }) {
+    const props = ev.extendedProps as {
+      blockedId: string;
+      staffId: string | null;
+      label?: string | null;
+    };
+    setEditingBlockId(props.blockedId);
+    setBlockStaffId(props.staffId ?? "");
+    setBlockLabel(props.label ?? "");
+    setBlockStart(ev.start ? toLocalInputValue(ev.start) : "");
+    setBlockEnd(ev.end ? toLocalInputValue(ev.end) : "");
+    setError(null);
+    setBlockFormOpen(true);
+  }
+
+  async function handleBlockSave(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!blockStart || !blockEnd) {
+      setError("Please set a start and end time.");
+      return;
+    }
+    if (new Date(blockEnd) <= new Date(blockStart)) {
+      setError("End time must be after the start time.");
+      return;
+    }
+
+    const payload = {
+      staff_id: blockStaffId || null,
+      start_time: new Date(blockStart).toISOString(),
+      end_time: new Date(blockEnd).toISOString(),
+      label: blockLabel.trim() || null,
+    };
+
+    const { error } = editingBlockId
+      ? await supabase.from("blocked_times").update(payload).eq("id", editingBlockId)
+      : await supabase.from("blocked_times").insert(payload);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    closeBlockForm();
+    loadBlockedTimes();
+  }
+
+  async function handleBlockDelete() {
+    if (!editingBlockId) return;
+    if (!confirm("Remove this blocked time?")) return;
+
+    const { error } = await supabase.from("blocked_times").delete().eq("id", editingBlockId);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    closeBlockForm();
+    loadBlockedTimes();
   }
 
   // A single click/tap on an empty calendar slot opens the booking modal at
@@ -964,6 +1112,8 @@ function CalendarPageInner() {
 
   function renderEventContent(arg: EventContentArg) {
     const props = arg.event.extendedProps as {
+      isBlocked?: boolean;
+      label?: string | null;
       customerName?: string;
       customerPhone?: string | null;
       services?: ServiceRef[];
@@ -971,6 +1121,16 @@ function CalendarPageInner() {
       staffName?: string;
       recurrenceId?: string | null;
     };
+
+    if (props.isBlocked) {
+      return (
+        <div className="fc-event-custom fc-event-blocked">
+          <div className="fc-event-custom-time">{arg.timeText}</div>
+          <div className="fc-event-custom-name">{props.label || "Blocked"}</div>
+        </div>
+      );
+    }
+
     // In Day view the column IS the staff member, so repeating their name on
     // every appointment is redundant — only Month view (where appointments
     // from every staff member sit side by side with no such grouping) shows
@@ -1045,7 +1205,7 @@ function CalendarPageInner() {
     );
     const appointmentStaffIds = new Set<string>();
     let hasUnassigned = false;
-    events.forEach((e) => {
+    allEvents.forEach((e) => {
       if (typeof e.start !== "string" || !isSameLocalDate(e.start, currentDate)) return;
       const sid = (e.extendedProps as { staffId?: string | null } | undefined)?.staffId;
       if (sid) appointmentStaffIds.add(sid);
@@ -1076,7 +1236,7 @@ function CalendarPageInner() {
     }
 
     return resources;
-  }, [staff, weeklyShifts, overrides, events, currentDate]);
+  }, [staff, weeklyShifts, overrides, allEvents, currentDate]);
 
   // Week view: which staff rows to show (on shift anywhere in the week, or
   // with a booking anywhere in the week), falling back to every non-kiosk
@@ -1111,7 +1271,7 @@ function CalendarPageInner() {
 
     const hasAppointmentIds = new Set<string>();
     let hasUnassignedAppt = false;
-    events.forEach((e) => {
+    allEvents.forEach((e) => {
       if (typeof e.start !== "string") return;
       const d = new Date(e.start);
       if (!isWithinInclusive(d, weekStart, weekEndExclusive)) return;
@@ -1124,10 +1284,10 @@ function CalendarPageInner() {
     if (rows.length === 0) rows = realStaff;
 
     return { rows, hasUnassignedAppt };
-  }, [staff, weeklyShifts, overrides, events, weekStart, weekDays]);
+  }, [staff, weeklyShifts, overrides, allEvents, weekStart, weekDays]);
 
   function eventsForStaffOnDay(staffIdOrNull: string | null, day: Date): EventInput[] {
-    return events
+    return allEvents
       .filter((e) => {
         const sid = (e.extendedProps as { staffId?: string | null } | undefined)?.staffId ?? null;
         return sid === staffIdOrNull;
@@ -1140,6 +1300,61 @@ function CalendarPageInner() {
     const d = new Date(day);
     d.setHours(9, 0, 0, 0);
     return d;
+  }
+
+  // Shared by both of the custom Week grid's rows (per-staff and
+  // Unassigned) — one appointment-or-blocked-time entry as a clickable
+  // button, since the grid isn't FullCalendar-driven at all.
+  function renderWeekGridEvent(e: EventInput) {
+    const props = e.extendedProps as {
+      isBlocked?: boolean;
+      label?: string | null;
+      customerName?: string;
+      customerPhone?: string | null;
+      totalPrice?: number | null;
+      recurrenceId?: string | null;
+    };
+    const evArg = {
+      start: e.start ? new Date(e.start as string) : null,
+      end: e.end ? new Date(e.end as string) : null,
+      extendedProps: e.extendedProps,
+    };
+
+    return (
+      <button
+        type="button"
+        key={e.id}
+        className={
+          "week-grid-event" +
+          (props.isBlocked ? " week-grid-event-blocked" : "") +
+          (isPastEvent(evArg.end) ? " week-grid-event-past" : "")
+        }
+        onClick={() =>
+          props.isBlocked
+            ? openBlockEditFormFromEvent(evArg)
+            : openEditFormFromEvent({ id: e.id as string, ...evArg })
+        }
+      >
+        {new Date(e.start as string).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}{" "}
+        {props.isBlocked ? (
+          props.label || "Blocked"
+        ) : (
+          <>
+            {props.customerName || "No customer"}
+            {props.customerPhone && (
+              <span className="week-grid-event-phone"> · {props.customerPhone}</span>
+            )}
+            {props.totalPrice != null && (
+              <span className="week-grid-event-price"> · {formatPrice(props.totalPrice)}</span>
+            )}
+            {props.recurrenceId && <span title="Part of a repeating appointment"> 🔁</span>}
+          </>
+        )}
+      </button>
+    );
   }
 
   const totalMinutes = totalDurationFor(serviceIds);
@@ -1496,7 +1711,10 @@ function CalendarPageInner() {
             : { maxWidth: "none" }
         }
       >
-        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
+          <button type="button" onClick={() => openNewBlockForm()}>
+            Block time
+          </button>
           <button className="primary" onClick={() => openNewForm()}>
             New appointment
           </button>
@@ -1509,6 +1727,72 @@ function CalendarPageInner() {
             className="appointment-modal"
           >
             {appointmentForm}
+          </Modal>
+        )}
+
+        {blockFormOpen && (
+          <Modal
+            title={editingBlockId ? "Edit blocked time" : "Block time"}
+            onClose={closeBlockForm}
+          >
+            <form onSubmit={handleBlockSave}>
+              <div className="field">
+                <label>Staff</label>
+                <select value={blockStaffId} onChange={(e) => setBlockStaffId(e.target.value)}>
+                  <option value="">— unassigned —</option>
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>Start</label>
+                  <input
+                    type="datetime-local"
+                    value={blockStart}
+                    onChange={(e) => setBlockStart(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>End</label>
+                  <input
+                    type="datetime-local"
+                    value={blockEnd}
+                    onChange={(e) => setBlockEnd(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>Label</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Lunch, Admin time, Holiday…"
+                  value={blockLabel}
+                  onChange={(e) => setBlockLabel(e.target.value)}
+                />
+              </div>
+              {error && <p className="error-text">{error}</p>}
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <button type="submit" className="primary">
+                    {editingBlockId ? "Save" : "Add"}
+                  </button>
+                  <button type="button" onClick={closeBlockForm}>
+                    Cancel
+                  </button>
+                </div>
+                {editingBlockId && (
+                  <button type="button" onClick={handleBlockDelete} style={{ color: "#c0392b" }}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            </form>
           </Modal>
         )}
 
@@ -1668,66 +1952,23 @@ function CalendarPageInner() {
                                 ? `${formatTimeLabel(shift.start)}–${formatTimeLabel(shift.end)}`
                                 : "Off"}
                             </div>
-                            {dayEvents.map((e) => (
+                            {dayEvents.map((e) => renderWeekGridEvent(e))}
+                            <div style={{ display: "flex", gap: 4 }}>
                               <button
                                 type="button"
-                                key={e.id}
-                                className={
-                                  "week-grid-event" +
-                                  (isPastEvent(e.end ? new Date(e.end as string) : null)
-                                    ? " week-grid-event-past"
-                                    : "")
-                                }
-                                onClick={() =>
-                                  openEditFormFromEvent({
-                                    id: e.id as string,
-                                    start: e.start ? new Date(e.start as string) : null,
-                                    end: e.end ? new Date(e.end as string) : null,
-                                    extendedProps: e.extendedProps,
-                                  })
-                                }
+                                className="week-grid-add"
+                                onClick={() => openNewForm(cellDefaultStart(day), s.id)}
                               >
-                                {new Date(e.start as string).toLocaleTimeString("en-GB", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}{" "}
-                                {(e.extendedProps as { customerName?: string })?.customerName ||
-                                  "No customer"}
-                                {(e.extendedProps as { customerPhone?: string | null })
-                                  ?.customerPhone && (
-                                  <span className="week-grid-event-phone">
-                                    {" "}
-                                    ·{" "}
-                                    {
-                                      (e.extendedProps as { customerPhone?: string | null })
-                                        .customerPhone
-                                    }
-                                  </span>
-                                )}
-                                {(e.extendedProps as { totalPrice?: number | null })
-                                  ?.totalPrice != null && (
-                                  <span className="week-grid-event-price">
-                                    {" "}
-                                    ·{" "}
-                                    {formatPrice(
-                                      (e.extendedProps as { totalPrice?: number | null })
-                                        .totalPrice as number
-                                    )}
-                                  </span>
-                                )}
-                                {(e.extendedProps as { recurrenceId?: string | null })
-                                  ?.recurrenceId && (
-                                  <span title="Part of a repeating appointment"> 🔁</span>
-                                )}
+                                + Add
                               </button>
-                            ))}
-                            <button
-                              type="button"
-                              className="week-grid-add"
-                              onClick={() => openNewForm(cellDefaultStart(day), s.id)}
-                            >
-                              + Add
-                            </button>
+                              <button
+                                type="button"
+                                className="week-grid-add"
+                                onClick={() => openNewBlockForm(cellDefaultStart(day), s.id)}
+                              >
+                                + Block
+                              </button>
+                            </div>
                           </td>
                         );
                       })}
@@ -1742,59 +1983,7 @@ function CalendarPageInner() {
                         const dayEvents = eventsForStaffOnDay(null, day);
                         return (
                           <td key={day.toISOString()} style={{ verticalAlign: "top" }}>
-                            {dayEvents.map((e) => (
-                              <button
-                                type="button"
-                                key={e.id}
-                                className={
-                                  "week-grid-event" +
-                                  (isPastEvent(e.end ? new Date(e.end as string) : null)
-                                    ? " week-grid-event-past"
-                                    : "")
-                                }
-                                onClick={() =>
-                                  openEditFormFromEvent({
-                                    id: e.id as string,
-                                    start: e.start ? new Date(e.start as string) : null,
-                                    end: e.end ? new Date(e.end as string) : null,
-                                    extendedProps: e.extendedProps,
-                                  })
-                                }
-                              >
-                                {new Date(e.start as string).toLocaleTimeString("en-GB", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}{" "}
-                                {(e.extendedProps as { customerName?: string })?.customerName ||
-                                  "No customer"}
-                                {(e.extendedProps as { customerPhone?: string | null })
-                                  ?.customerPhone && (
-                                  <span className="week-grid-event-phone">
-                                    {" "}
-                                    ·{" "}
-                                    {
-                                      (e.extendedProps as { customerPhone?: string | null })
-                                        .customerPhone
-                                    }
-                                  </span>
-                                )}
-                                {(e.extendedProps as { totalPrice?: number | null })
-                                  ?.totalPrice != null && (
-                                  <span className="week-grid-event-price">
-                                    {" "}
-                                    ·{" "}
-                                    {formatPrice(
-                                      (e.extendedProps as { totalPrice?: number | null })
-                                        .totalPrice as number
-                                    )}
-                                  </span>
-                                )}
-                                {(e.extendedProps as { recurrenceId?: string | null })
-                                  ?.recurrenceId && (
-                                  <span title="Part of a repeating appointment"> 🔁</span>
-                                )}
-                              </button>
-                            ))}
+                            {dayEvents.map((e) => renderWeekGridEvent(e))}
                           </td>
                         );
                       })}
@@ -1838,13 +2027,20 @@ function CalendarPageInner() {
                     : []
                 }
                 dateClick={handleDateClick}
-                events={events}
+                events={allEvents}
                 eventClick={openEditForm}
                 editable={true}
                 eventDrop={handleEventDrop}
                 eventResize={handleEventResize}
                 eventContent={renderEventContent}
-                eventClassNames={(arg) => (isPastEvent(arg.event.end) ? ["fc-event-past"] : [])}
+                eventClassNames={(arg) => {
+                  const classes: string[] = [];
+                  if (isPastEvent(arg.event.end)) classes.push("fc-event-past");
+                  if ((arg.event.extendedProps as { isBlocked?: boolean }).isBlocked) {
+                    classes.push("fc-event-blocked");
+                  }
+                  return classes;
+                }}
                 height={viewMode === "day" ? "100%" : "auto"}
                 allDaySlot={false}
                 slotMinTime="07:00:00"

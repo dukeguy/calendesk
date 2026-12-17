@@ -77,6 +77,18 @@ export type AppointmentService = {
   service_id: string;
 };
 
+// A grey, non-bookable slot on the Calendar (lunch, admin time, etc) with a
+// free-text label instead of a customer/service booking. staff_id null
+// shows it in the "Unassigned" column/row, same as an unassigned appointment.
+export type BlockedTime = {
+  id: string;
+  staff_id: string | null;
+  start_time: string;
+  end_time: string;
+  label: string | null;
+  created_at: string;
+};
+
 // A staff member's recurring weekly schedule — one row per weekday they
 // work. No row for a given day_of_week means they don't normally work it.
 // 0 = Sunday … 6 = Saturday.

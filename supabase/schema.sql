@@ -285,6 +285,31 @@ create policy "Admin delete access" on staff_shift_overrides
 grant select, insert, update, delete on staff_weekly_shifts to authenticated;
 grant select, insert, update, delete on staff_shift_overrides to authenticated;
 
+-- Blocked time: a grey, non-bookable slot on the Calendar (lunch, admin
+-- time, a staff member unavailable, etc), with a free-text label instead of
+-- a customer/service booking. Optionally tied to a staff member (shows in
+-- their column/row); left unassigned it shows in the "Unassigned" column,
+-- same as an appointment with no staff member set. Same access pattern as
+-- appointments — any logged-in, non-blocked staff member can manage one.
+create table if not exists blocked_times (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid references staff (id) on delete cascade,
+  start_time timestamptz not null,
+  end_time timestamptz not null,
+  label text,
+  created_at timestamptz not null default now(),
+  check (end_time > start_time)
+);
+
+alter table blocked_times enable row level security;
+
+create policy "Authenticated full access" on blocked_times
+  for all
+  using (auth.role() = 'authenticated' and not is_current_user_blocked())
+  with check (auth.role() = 'authenticated' and not is_current_user_blocked());
+
+grant select, insert, update, delete on blocked_times to authenticated;
+
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);
 create index if not exists appointments_staff_id_idx on appointments (staff_id);
@@ -296,3 +321,5 @@ create index if not exists staff_weekly_shifts_staff_id_idx on staff_weekly_shif
 create index if not exists staff_shift_overrides_staff_id_idx on staff_shift_overrides (staff_id);
 create index if not exists staff_shift_overrides_date_range_idx
   on staff_shift_overrides (start_date, end_date);
+create index if not exists blocked_times_staff_id_idx on blocked_times (staff_id);
+create index if not exists blocked_times_start_time_idx on blocked_times (start_time);
