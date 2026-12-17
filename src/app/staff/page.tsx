@@ -1,13 +1,38 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Staff } from "@/lib/supabaseClient";
 
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 style={{ margin: 0 }}>{title}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function StaffPageInner() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [loading, setLoading] = useState(true);
+  const [addOpen, setAddOpen] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -62,6 +87,7 @@ function StaffPageInner() {
     setEmail("");
     setPhone("");
     setPin("");
+    setAddOpen(false);
     load();
   }
 
@@ -115,7 +141,12 @@ function StaffPageInner() {
     <>
       <NavBar />
       <div className="page">
-        <h1>Staff</h1>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h1>Staff</h1>
+          <button className="primary" onClick={() => setAddOpen(true)}>
+            Add staff member
+          </button>
+        </div>
         <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
           To link a staff member to their login: create their login the usual way in Supabase
           (Authentication → Users → Add user), open that user, copy their <strong>User UID</strong>,
@@ -127,35 +158,43 @@ function StaffPageInner() {
           </p>
         )}
 
-        <form onSubmit={handleAdd} className="card">
-          <h3 style={{ marginTop: 0 }}>Add staff member</h3>
-          <div className="field">
-            <label>Full name</label>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label>Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Phone</label>
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>PIN (4 digits)</label>
-            <input
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
-              inputMode="numeric"
-              pattern="[0-9]{4}"
-              maxLength={4}
-              placeholder="e.g. 1234"
-            />
-          </div>
-          <button type="submit" className="primary">
-            Add
-          </button>
-        </form>
+        {addOpen && (
+          <Modal title="Add staff member" onClose={() => setAddOpen(false)}>
+            <form onSubmit={handleAdd}>
+              <div className="field">
+                <label>Full name</label>
+                <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+              </div>
+              <div className="field">
+                <label>Email</label>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Phone</label>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>PIN (4 digits)</label>
+                <input
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                  inputMode="numeric"
+                  pattern="[0-9]{4}"
+                  maxLength={4}
+                  placeholder="e.g. 1234"
+                />
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="submit" className="primary">
+                  Add
+                </button>
+                <button type="button" onClick={() => setAddOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
 
         <div className="card">
           {loading ? (
