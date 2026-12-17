@@ -5,7 +5,14 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import type { EventClickArg, DateSelectArg, EventInput } from "@fullcalendar/core";
+import type {
+  EventClickArg,
+  DateSelectArg,
+  EventInput,
+  EventDropArg,
+  EventContentArg,
+} from "@fullcalendar/core";
+import type { EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Staff, Customer, Service } from "@/lib/supabaseClient";
@@ -37,8 +44,9 @@ function CalendarPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // New-appointment form state
-  const [showForm, setShowForm] = useState(false);
+  // Form state, shared between "new appointment" and "edit appointment"
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [serviceId, setServiceId] = useState("");
@@ -73,11 +81,18 @@ function CalendarPageInner() {
     setEvents(
       rows.map((row) => ({
         id: row.id,
-        title: [row.customers?.full_name, row.services?.name, row.staff?.full_name]
-          .filter(Boolean)
-          .join(" · ") || "Appointment",
+        title: [row.customers?.full_name, row.services?.name].filter(Boolean).join(" — "),
         start: row.start_time,
         end: row.end_time,
+        extendedProps: {
+          staffId: row.staff_id,
+          customerId: row.customer_id,
+          serviceId: row.service_id,
+          notes: row.notes,
+          customerName: row.customers?.full_name ?? "",
+          serviceName: row.services?.name ?? "",
+          staffName: row.staff?.full_name ?? "",
+        },
       }))
     );
   }
@@ -87,13 +102,46 @@ function CalendarPageInner() {
     loadAppointments();
   }, []);
 
-  function handleSelect(selection: DateSelectArg) {
-    setStart(toLocalInputValue(selection.start));
-    setEnd(toLocalInputValue(selection.end));
-    setShowForm(true);
+  function resetForm() {
+    setEditingId(null);
+    setStaffId("");
+    setCustomerId("");
+    setServiceId("");
+    setStart("");
+    setEnd("");
+    setError(null);
   }
 
-  async function handleCreate(e: FormEvent) {
+  function openNewForm(initialStart?: Date, initialEnd?: Date) {
+    resetForm();
+    if (initialStart) setStart(toLocalInputValue(initialStart));
+    if (initialEnd) setEnd(toLocalInputValue(initialEnd));
+    setFormOpen(true);
+  }
+
+  function openEditForm(click: EventClickArg) {
+    const ev = click.event;
+    const props = ev.extendedProps as {
+      staffId: string | null;
+      customerId: string | null;
+      serviceId: string | null;
+    };
+
+    setEditingId(ev.id);
+    setStaffId(props.staffId ?? "");
+    setCustomerId(props.customerId ?? "");
+    setServiceId(props.serviceId ?? "");
+    setStart(ev.start ? toLocalInputValue(ev.start) : "");
+    setEnd(ev.end ? toLocalInputValue(ev.end) : "");
+    setError(null);
+    setFormOpen(true);
+  }
+
+  function handleSelect(selection: DateSelectArg) {
+    openNewForm(selection.start, selection.end);
+  }
+
+  async function handleSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -102,33 +150,92 @@ function CalendarPageInner() {
       return;
     }
 
-    const { error } = await supabase.from("appointments").insert({
+    const payload = {
       staff_id: staffId || null,
       customer_id: customerId || null,
       service_id: serviceId || null,
       start_time: new Date(start).toISOString(),
       end_time: new Date(end).toISOString(),
-    });
+    };
+
+    const { error } = editingId
+      ? await supabase.from("appointments").update(payload).eq("id", editingId)
+      : await supabase.from("appointments").insert(payload);
 
     if (error) {
       setError(error.message);
       return;
     }
 
-    setShowForm(false);
-    setStaffId("");
-    setCustomerId("");
-    setServiceId("");
-    setStart("");
-    setEnd("");
+    setFormOpen(false);
+    resetForm();
     loadAppointments();
   }
 
-  async function handleEventClick(click: EventClickArg) {
-    if (!confirm(`Delete "${click.event.title}"?`)) return;
-    const { error } = await supabase.from("appointments").delete().eq("id", click.event.id);
-    if (error) setError(error.message);
-    else loadAppointments();
+  async function handleDelete() {
+    if (!editingId) return;
+    if (!confirm("Delete this appointment?")) return;
+
+    const { error } = await supabase.from("appointments").delete().eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    setFormOpen(false);
+    resetForm();
+    loadAppointments();
+  }
+
+  async function handleEventDrop(dropInfo: EventDropArg) {
+    const { event } = dropInfo;
+    const { error } = await supabase
+      .from("appointments")
+      .update({
+        start_time: event.start?.toISOString(),
+        end_time: event.end?.toISOString(),
+      })
+      .eq("id", event.id);
+
+    if (error) {
+      setError(error.message);
+      dropInfo.revert();
+    }
+  }
+
+  async function handleEventResize(resizeInfo: EventResizeDoneArg) {
+    const { event } = resizeInfo;
+    const { error } = await supabase
+      .from("appointments")
+      .update({
+        start_time: event.start?.toISOString(),
+        end_time: event.end?.toISOString(),
+      })
+      .eq("id", event.id);
+
+    if (error) {
+      setError(error.message);
+      resizeInfo.revert();
+    }
+  }
+
+  function renderEventContent(arg: EventContentArg) {
+    const props = arg.event.extendedProps as {
+      customerName?: string;
+      serviceName?: string;
+      staffName?: string;
+    };
+
+    return (
+      <div className="fc-event-custom">
+        <div className="fc-event-custom-time">{arg.timeText}</div>
+        <div className="fc-event-custom-name">{props.customerName || "No customer"}</div>
+        <div className="fc-event-custom-service">
+          {[props.serviceName, props.staffName].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -137,13 +244,19 @@ function CalendarPageInner() {
       <div className="page" style={{ maxWidth: 1100 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Calendar</h1>
-          <button className="primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? "Cancel" : "New appointment"}
+          <button
+            className="primary"
+            onClick={() => (formOpen ? (setFormOpen(false), resetForm()) : openNewForm())}
+          >
+            {formOpen ? "Cancel" : "New appointment"}
           </button>
         </div>
 
-        {showForm && (
-          <form onSubmit={handleCreate} className="card">
+        {formOpen && (
+          <form onSubmit={handleSave} className="card">
+            <h3 style={{ marginTop: 0 }}>
+              {editingId ? "Edit appointment" : "New appointment"}
+            </h3>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div className="field">
                 <label>Staff</label>
@@ -199,9 +312,16 @@ function CalendarPageInner() {
               </div>
             </div>
             {error && <p className="error-text">{error}</p>}
-            <button type="submit" className="primary">
-              Save appointment
-            </button>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <button type="submit" className="primary">
+                {editingId ? "Save changes" : "Save appointment"}
+              </button>
+              {editingId && (
+                <button type="button" onClick={handleDelete} style={{ color: "#c0392b" }}>
+                  Delete appointment
+                </button>
+              )}
+            </div>
           </form>
         )}
 
@@ -217,7 +337,11 @@ function CalendarPageInner() {
             selectable={true}
             select={handleSelect}
             events={events}
-            eventClick={handleEventClick}
+            eventClick={openEditForm}
+            editable={true}
+            eventDrop={handleEventDrop}
+            eventResize={handleEventResize}
+            eventContent={renderEventContent}
             height="auto"
             slotMinTime="07:00:00"
             slotMaxTime="21:00:00"

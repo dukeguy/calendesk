@@ -108,3 +108,28 @@ button.primary:disabled {
   font-size: 13px;
   margin-top: 6px;
 }
+
+.fc-event-custom {
+  padding: 2px 4px;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.fc-event-custom-time {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.fc-event-custom-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.fc-event-custom-service {
+  font-size: 11px;
+  opacity: 0.9;
+  white-space: normal;
+  word-break: break-word;
+}
