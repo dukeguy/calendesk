@@ -28,6 +28,27 @@ import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/c
 const ZOOM_LEVELS = [60, 30, 15, 10, 5];
 const DEFAULT_ZOOM_MINUTES = 30;
 const DEFAULT_CALENDAR_VIEW = "timeGridWeek";
+
+// The visible time range in day/week view — keep in sync with slotMinTime /
+// slotMaxTime on <FullCalendar> below.
+const SLOT_MIN_MINUTES = 7 * 60; // 07:00
+const SLOT_MAX_MINUTES = 21 * 60; // 21:00
+
+// Where the day/week view should be scrolled to on first load, so "now" is
+// in view rather than off the top of the screen. Puts the current time
+// about an hour from the top of the visible area, clamped to the visible
+// slot range.
+function initialScrollTime(): string {
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const target = Math.min(
+    Math.max(nowMinutes - 60, SLOT_MIN_MINUTES),
+    SLOT_MAX_MINUTES
+  );
+  const hh = String(Math.floor(target / 60)).padStart(2, "0");
+  const mm = String(target % 60).padStart(2, "0");
+  return `${hh}:${mm}:00`;
+}
 const ZOOM_STORAGE_KEY = "calendesk.calendarZoomMinutes";
 const VIEW_STORAGE_KEY = "calendesk.calendarView";
 
@@ -884,6 +905,9 @@ function CalendarPageInner() {
               slotMaxTime="21:00:00"
               slotDuration={slotDuration}
               slotLabelInterval={slotLabelInterval}
+              nowIndicator
+              scrollTime={initialScrollTime()}
+              scrollTimeReset
             />
           )}
         </div>
