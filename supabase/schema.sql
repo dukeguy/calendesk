@@ -10,10 +10,12 @@ create table if not exists staff (
   email text,
   phone text,
   pin text check (pin is null or pin ~ '^[0-9]{4}$'),
+  user_id uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
 create unique index if not exists staff_pin_unique on staff (pin) where pin is not null;
+create unique index if not exists staff_user_id_unique on staff (user_id) where user_id is not null;
 
 create table if not exists customers (
   id uuid primary key default gen_random_uuid(),

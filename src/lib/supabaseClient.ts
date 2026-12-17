@@ -21,6 +21,7 @@ export type Staff = {
   email: string | null;
   phone: string | null;
   pin: string | null;
+  user_id: string | null;
   created_at: string;
 };
 

@@ -13,6 +13,10 @@ function StaffPageInner() {
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editingUserIdFor, setEditingUserIdFor] = useState<string | null>(null);
+  const [userIdDraft, setUserIdDraft] = useState("");
+
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   async function load() {
     setLoading(true);
@@ -68,11 +72,55 @@ function StaffPageInner() {
     else load();
   }
 
+  function startEditUserId(s: Staff) {
+    setError(null);
+    setEditingUserIdFor(s.id);
+    setUserIdDraft(s.user_id ?? "");
+  }
+
+  function cancelEditUserId() {
+    setEditingUserIdFor(null);
+    setUserIdDraft("");
+  }
+
+  async function saveUserId(id: string) {
+    const trimmed = userIdDraft.trim();
+    if (trimmed && !UUID_RE.test(trimmed)) {
+      setError("That doesn't look like a User UID — it should look like 8-4-4-4-12 characters.");
+      return;
+    }
+
+    const { error } = await supabase
+      .from("staff")
+      .update({ user_id: trimmed || null })
+      .eq("id", id);
+
+    if (error) {
+      setError(
+        error.message.toLowerCase().includes("foreign key")
+          ? "No login account with that User UID was found."
+          : error.message.includes("staff_user_id_unique")
+          ? "That login is already linked to another staff member."
+          : error.message
+      );
+      return;
+    }
+
+    setError(null);
+    cancelEditUserId();
+    load();
+  }
+
   return (
     <>
       <NavBar />
       <div className="page">
         <h1>Staff</h1>
+        <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
+          To link a staff member to their login: create their login the usual way in Supabase
+          (Authentication → Users → Add user), open that user, copy their <strong>User UID</strong>,
+          then paste it in the "Login" column below.
+        </p>
 
         <form onSubmit={handleAdd} className="card">
           <h3 style={{ marginTop: 0 }}>Add staff member</h3>
@@ -118,6 +166,7 @@ function StaffPageInner() {
                   <th>Email</th>
                   <th>Phone</th>
                   <th>PIN</th>
+                  <th>Login</th>
                   <th></th>
                 </tr>
               </thead>
@@ -128,6 +177,33 @@ function StaffPageInner() {
                     <td>{s.email}</td>
                     <td>{s.phone}</td>
                     <td>{s.pin ?? "—"}</td>
+                    <td>
+                      {editingUserIdFor === s.id ? (
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            value={userIdDraft}
+                            onChange={(e) => setUserIdDraft(e.target.value)}
+                            placeholder="Paste User UID…"
+                            style={{ width: 200, fontSize: 12 }}
+                          />
+                          <button type="button" onClick={() => saveUserId(s.id)}>
+                            Save
+                          </button>
+                          <button type="button" onClick={cancelEditUserId}>
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <span style={{ fontSize: 12, color: s.user_id ? "#1a1a1a" : "#999" }}>
+                            {s.user_id ? `${s.user_id.slice(0, 8)}…` : "Not linked"}
+                          </span>
+                          <button type="button" onClick={() => startEditUserId(s)}>
+                            {s.user_id ? "Change" : "Link"}
+                          </button>
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <button onClick={() => handleDelete(s.id)}>Remove</button>
                     </td>

@@ -33,6 +33,9 @@ already includes both):
    — splits `customers.full_name` into `first_name` and `last_name`.
 6. [`supabase/migrations/006_staff_pin.sql`](./supabase/migrations/006_staff_pin.sql)
    — adds a `pin` column to `staff` (a 4-digit code, unique per staff member).
+7. [`supabase/migrations/007_staff_user_id.sql`](./supabase/migrations/007_staff_user_id.sql)
+   — adds a `user_id` column to `staff`, linking a staff row to their Supabase
+   Auth login (one login per staff member).
 
 ## One-time setup
 
@@ -78,7 +81,12 @@ connected (which it already is).
   Each service shows as its own colored tag (by category) inside the
   appointment, in the order you set.
 - `/staff` — simple list + add-new form, with an optional 4-digit PIN per
-  staff member (must be unique).
+  staff member (must be unique). Each staff member can also be linked to
+  their Supabase Auth login: create the login as usual in Supabase
+  (Authentication → Users), then paste that user's User UID into the
+  "Login" column for that staff member. This is just a record of which
+  login belongs to which staff member — it doesn't yet change what a
+  logged-in staff member can see or do.
 - `/customers` — list + add-new form, with separate First Name / Last Name
   fields.
 - `/services` — list + add-new form. Services are grouped into cards by
