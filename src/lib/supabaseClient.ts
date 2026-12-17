@@ -20,6 +20,7 @@ export type Staff = {
   full_name: string;
   email: string | null;
   phone: string | null;
+  pin: string | null;
   created_at: string;
 };
 

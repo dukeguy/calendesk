@@ -11,6 +11,7 @@ function StaffPageInner() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -32,20 +33,31 @@ function StaffPageInner() {
     e.preventDefault();
     setError(null);
 
+    if (pin && !/^[0-9]{4}$/.test(pin)) {
+      setError("PIN must be exactly 4 digits.");
+      return;
+    }
+
     const { error } = await supabase.from("staff").insert({
       full_name: fullName,
       email: email || null,
       phone: phone || null,
+      pin: pin || null,
     });
 
     if (error) {
-      setError(error.message);
+      setError(
+        error.message.includes("staff_pin_unique")
+          ? "That PIN is already used by another staff member."
+          : error.message
+      );
       return;
     }
 
     setFullName("");
     setEmail("");
     setPhone("");
+    setPin("");
     load();
   }
 
@@ -76,6 +88,17 @@ function StaffPageInner() {
             <label>Phone</label>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} />
           </div>
+          <div className="field">
+            <label>PIN (4 digits)</label>
+            <input
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              placeholder="e.g. 1234"
+            />
+          </div>
           {error && <p className="error-text">{error}</p>}
           <button type="submit" className="primary">
             Add
@@ -94,6 +117,7 @@ function StaffPageInner() {
                   <th>Name</th>
                   <th>Email</th>
                   <th>Phone</th>
+                  <th>PIN</th>
                   <th></th>
                 </tr>
               </thead>
@@ -103,6 +127,7 @@ function StaffPageInner() {
                     <td>{s.full_name}</td>
                     <td>{s.email}</td>
                     <td>{s.phone}</td>
+                    <td>{s.pin ?? "—"}</td>
                     <td>
                       <button onClick={() => handleDelete(s.id)}>Remove</button>
                     </td>

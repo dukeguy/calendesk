@@ -9,8 +9,11 @@ create table if not exists staff (
   full_name text not null,
   email text,
   phone text,
+  pin text check (pin is null or pin ~ '^[0-9]{4}$'),
   created_at timestamptz not null default now()
 );
+
+create unique index if not exists staff_pin_unique on staff (pin) where pin is not null;
 
 create table if not exists customers (
   id uuid primary key default gen_random_uuid(),

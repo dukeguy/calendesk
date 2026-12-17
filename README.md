@@ -31,6 +31,8 @@ already includes both):
    category, then in this order.
 5. [`supabase/migrations/005_customers_first_last_name.sql`](./supabase/migrations/005_customers_first_last_name.sql)
    — splits `customers.full_name` into `first_name` and `last_name`.
+6. [`supabase/migrations/006_staff_pin.sql`](./supabase/migrations/006_staff_pin.sql)
+   — adds a `pin` column to `staff` (a 4-digit code, unique per staff member).
 
 ## One-time setup
 
@@ -75,7 +77,8 @@ connected (which it already is).
   appointment to reschedule it, or drag its edge to resize the duration.
   Each service shows as its own colored tag (by category) inside the
   appointment, in the order you set.
-- `/staff` — simple list + add-new form.
+- `/staff` — simple list + add-new form, with an optional 4-digit PIN per
+  staff member (must be unique).
 - `/customers` — list + add-new form, with separate First Name / Last Name
   fields.
 - `/services` — list + add-new form. Services are grouped into cards by
