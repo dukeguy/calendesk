@@ -1,18 +1,12 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useRef, useState, FormEvent } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import type {
-  EventClickArg,
-  DateSelectArg,
-  EventInput,
-  EventDropArg,
-  EventContentArg,
-} from "@fullcalendar/core";
-import type { EventResizeDoneArg } from "@fullcalendar/interaction";
+import type { EventClickArg, EventInput, EventDropArg, EventContentArg } from "@fullcalendar/core";
+import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Staff, Customer, Service } from "@/lib/supabaseClient";
@@ -37,6 +31,37 @@ function toLocalInputValue(date: Date) {
   )}:${pad(date.getMinutes())}`;
 }
 
+/** Adds `minutes` to a datetime-local input value, returning the same format. */
+function addMinutesToLocalValue(value: string, minutes: number): string {
+  const d = new Date(value);
+  d.setMinutes(d.getMinutes() + minutes);
+  return toLocalInputValue(d);
+}
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 style={{ margin: 0 }}>{title}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function CalendarPageInner() {
   const [events, setEvents] = useState<EventInput[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -44,7 +69,7 @@ function CalendarPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Form state, shared between "new appointment" and "edit appointment"
+  // Form state, shared between "new appointment" and "edit appointment" modals
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
@@ -52,6 +77,8 @@ function CalendarPageInner() {
   const [serviceId, setServiceId] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+
+  const lastClickRef = useRef<{ time: number; dateStr: string } | null>(null);
 
   async function loadReferenceData() {
     const [s, c, sv] = await Promise.all([
@@ -112,10 +139,18 @@ function CalendarPageInner() {
     setError(null);
   }
 
-  function openNewForm(initialStart?: Date, initialEnd?: Date) {
+  function closeForm() {
+    setFormOpen(false);
     resetForm();
-    if (initialStart) setStart(toLocalInputValue(initialStart));
-    if (initialEnd) setEnd(toLocalInputValue(initialEnd));
+  }
+
+  function openNewForm(initialStart?: Date) {
+    resetForm();
+    if (initialStart) {
+      const startValue = toLocalInputValue(initialStart);
+      setStart(startValue);
+      setEnd(addMinutesToLocalValue(startValue, 30)); // sensible default until a service is picked
+    }
     setFormOpen(true);
   }
 
@@ -137,8 +172,36 @@ function CalendarPageInner() {
     setFormOpen(true);
   }
 
-  function handleSelect(selection: DateSelectArg) {
-    openNewForm(selection.start, selection.end);
+  // Double-click on an empty calendar slot opens the booking modal at that time.
+  // FullCalendar's dateClick fires on every click; we detect a second click on
+  // the same slot within 400ms as a double-click.
+  function handleDateClick(clickInfo: DateClickArg) {
+    const dateStr = clickInfo.date.toISOString();
+    const now = Date.now();
+    const last = lastClickRef.current;
+
+    if (last && last.dateStr === dateStr && now - last.time < 400) {
+      lastClickRef.current = null;
+      openNewForm(clickInfo.date);
+    } else {
+      lastClickRef.current = { time: now, dateStr };
+    }
+  }
+
+  function handleServiceChange(newServiceId: string) {
+    setServiceId(newServiceId);
+    const svc = services.find((s) => s.id === newServiceId);
+    if (svc && start) {
+      setEnd(addMinutesToLocalValue(start, svc.duration_minutes));
+    }
+  }
+
+  function handleStartChange(newStart: string) {
+    setStart(newStart);
+    const svc = services.find((s) => s.id === serviceId);
+    if (svc && newStart) {
+      setEnd(addMinutesToLocalValue(newStart, svc.duration_minutes));
+    }
   }
 
   async function handleSave(e: FormEvent) {
@@ -167,8 +230,7 @@ function CalendarPageInner() {
       return;
     }
 
-    setFormOpen(false);
-    resetForm();
+    closeForm();
     loadAppointments();
   }
 
@@ -183,8 +245,7 @@ function CalendarPageInner() {
       return;
     }
 
-    setFormOpen(false);
-    resetForm();
+    closeForm();
     loadAppointments();
   }
 
@@ -238,91 +299,93 @@ function CalendarPageInner() {
     );
   }
 
+  const appointmentForm = (
+    <form onSubmit={handleSave}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="field">
+          <label>Staff</label>
+          <select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+            <option value="">— none —</option>
+            {staff.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Customer</label>
+          <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+            <option value="">— none —</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.full_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field" style={{ gridColumn: "1 / -1" }}>
+          <label>Service</label>
+          <select value={serviceId} onChange={(e) => handleServiceChange(e.target.value)}>
+            <option value="">— none —</option>
+            {services.map((sv) => (
+              <option key={sv.id} value={sv.id}>
+                {sv.name} ({sv.duration_minutes}m)
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Start</label>
+          <input
+            type="datetime-local"
+            value={start}
+            onChange={(e) => handleStartChange(e.target.value)}
+            required
+          />
+        </div>
+        <div className="field">
+          <label>
+            End{" "}
+            <span style={{ fontWeight: 400, color: "#888" }}>
+              {serviceId ? "(auto-set from service duration)" : ""}
+            </span>
+          </label>
+          <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />
+        </div>
+      </div>
+      {error && <p className="error-text">{error}</p>}
+      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12 }}>
+        <button type="submit" className="primary">
+          {editingId ? "Save changes" : "Save appointment"}
+        </button>
+        {editingId && (
+          <button type="button" onClick={handleDelete} style={{ color: "#c0392b" }}>
+            Delete appointment
+          </button>
+        )}
+        <button type="button" onClick={closeForm}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <>
       <NavBar />
       <div className="page" style={{ maxWidth: 1100 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Calendar</h1>
-          <button
-            className="primary"
-            onClick={() => (formOpen ? (setFormOpen(false), resetForm()) : openNewForm())}
-          >
-            {formOpen ? "Cancel" : "New appointment"}
+          <button className="primary" onClick={() => openNewForm()}>
+            New appointment
           </button>
         </div>
 
         {formOpen && (
-          <form onSubmit={handleSave} className="card">
-            <h3 style={{ marginTop: 0 }}>
-              {editingId ? "Edit appointment" : "New appointment"}
-            </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field">
-                <label>Staff</label>
-                <select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
-                  <option value="">— none —</option>
-                  {staff.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Customer</label>
-                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                  <option value="">— none —</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Service</label>
-                <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-                  <option value="">— none —</option>
-                  {services.map((sv) => (
-                    <option key={sv.id} value={sv.id}>
-                      {sv.name} ({sv.duration_minutes}m)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div />
-              <div className="field">
-                <label>Start</label>
-                <input
-                  type="datetime-local"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>End</label>
-                <input
-                  type="datetime-local"
-                  value={end}
-                  onChange={(e) => setEnd(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            {error && <p className="error-text">{error}</p>}
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <button type="submit" className="primary">
-                {editingId ? "Save changes" : "Save appointment"}
-              </button>
-              {editingId && (
-                <button type="button" onClick={handleDelete} style={{ color: "#c0392b" }}>
-                  Delete appointment
-                </button>
-              )}
-            </div>
-          </form>
+          <Modal title={editingId ? "Edit appointment" : "New appointment"} onClose={closeForm}>
+            {appointmentForm}
+          </Modal>
         )}
 
         <div className="card">
@@ -334,8 +397,7 @@ function CalendarPageInner() {
               center: "title",
               right: "dayGridMonth,timeGridWeek,timeGridDay",
             }}
-            selectable={true}
-            select={handleSelect}
+            dateClick={handleDateClick}
             events={events}
             eventClick={openEditForm}
             editable={true}
