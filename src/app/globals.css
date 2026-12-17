@@ -310,6 +310,12 @@ button.primary:disabled {
   background: #f5f7fb;
 }
 
+.search-hint {
+  font-size: 13px;
+  color: #888;
+  margin: 6px 10px;
+}
+
 .service-drag-list {
   display: flex;
   flex-direction: column;
