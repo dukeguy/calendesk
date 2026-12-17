@@ -394,7 +394,9 @@ function CalendarPageInner() {
 
   async function loadReferenceData() {
     const [s, sv, w, o] = await Promise.all([
-      supabase.from("staff").select("*").order("full_name"),
+      // Order drives the Day view's columns (left to right) and the Week
+      // view's rows (top to bottom) — set by dragging on the Staff page.
+      supabase.from("staff").select("*").order("position"),
       supabase.from("services").select("*").order("position", { ascending: true }),
       supabase.from("staff_weekly_shifts").select("*"),
       supabase.from("staff_shift_overrides").select("*"),

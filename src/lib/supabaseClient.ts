@@ -31,6 +31,10 @@ export type Staff = {
   // rotation — see staff_weekly_shifts.cycle_week.
   shift_cycle_weeks: number;
   shift_cycle_anchor: string;
+  // Drag-to-reorder position, set on the Staff page — this is also the
+  // order staff appear in on the Calendar (Day view's columns left to
+  // right, Week view's rows top to bottom).
+  position: number;
 };
 
 export type Customer = {

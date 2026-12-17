@@ -61,6 +61,9 @@ already includes both):
 13. [`supabase/migrations/014_appointment_recurrence.sql`](./supabase/migrations/014_appointment_recurrence.sql)
     — lets an appointment be one occurrence of a repeating series (see
     `/calendar` above).
+14. [`supabase/migrations/015_staff_position.sql`](./supabase/migrations/015_staff_position.sql)
+    — adds a drag-to-reorder position for staff (see `/staff` below), which
+    also decides their order on the Calendar.
 
 ## Access levels
 
@@ -206,12 +209,14 @@ connected (which it already is).
   overrides the weekly schedule for those dates. This is what decides who's
   on shift on the Calendar page; kiosk logins aren't part of it.
 - `/staff` — simple list + add-new form, with an optional 4-digit PIN per
-  staff member (must be unique). Each staff member can also be linked to
-  their Supabase Auth login: create the login as usual in Supabase
-  (Authentication → Users), then paste that user's User UID into the
-  "Login" column for that staff member. This is just a record of which
-  login belongs to which staff member — it doesn't yet change what a
-  logged-in staff member can see or do.
+  staff member (must be unique). Drag a row up/down by its ⠿ handle to
+  reorder it — this is also the order staff appear in on the Calendar (Day
+  view's columns left to right, Week view's rows top to bottom). Each staff
+  member can also be linked to their Supabase Auth login: create the login
+  as usual in Supabase (Authentication → Users), then paste that user's User
+  UID into the "Login" column for that staff member. This is just a record
+  of which login belongs to which staff member — it doesn't yet change what
+  a logged-in staff member can see or do.
 - `/customers` — list + add/edit form, with separate First Name / Last Name
   fields. Paged (50 at a time) with a search box (matches name, email or
   phone) — both run as a database query, not a client-side filter, since

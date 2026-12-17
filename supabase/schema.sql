@@ -21,6 +21,10 @@ create table if not exists staff (
   -- week 1 of the rotation.
   shift_cycle_weeks smallint not null default 1 check (shift_cycle_weeks between 1 and 4),
   shift_cycle_anchor date not null default '2024-01-07',
+  -- Drag-to-reorder position, set on the Staff page — this is also the
+  -- order staff appear in on the Calendar (Day view's columns left to
+  -- right, Week view's rows top to bottom).
+  position int not null default 0,
   created_at timestamptz not null default now()
 );
 

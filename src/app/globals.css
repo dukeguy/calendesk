@@ -325,6 +325,18 @@ button.primary:disabled {
   cursor: grab;
 }
 
+/* Staff page's table rows, drag-to-reorder — same idea as
+   .service-drag-row but for a <tr> rather than a flex <div>. */
+.staff-drag-row {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.staff-drag-row.dragging {
+  opacity: 0.4;
+}
+
 .service-group-header {
   font-size: 12px;
   font-weight: 700;

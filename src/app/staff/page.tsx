@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, FormEvent, ReactNode } from "react";
+import { useEffect, useState, FormEvent, DragEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
@@ -43,6 +43,7 @@ function StaffPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [editingUserIdFor, setEditingUserIdFor] = useState<string | null>(null);
   const [userIdDraft, setUserIdDraft] = useState("");
+  const [draggedId, setDraggedId] = useState<string | null>(null);
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,7 +52,7 @@ function StaffPageInner() {
     const { data, error } = await supabase
       .from("staff")
       .select("*")
-      .order("full_name", { ascending: true });
+      .order("position", { ascending: true });
     if (error) setError(error.message);
     else setStaff(data ?? []);
     setLoading(false);
@@ -107,7 +108,9 @@ function StaffPageInner() {
 
     const { error } = editingId
       ? await supabase.from("staff").update(payload).eq("id", editingId)
-      : await supabase.from("staff").insert(payload);
+      : // New staff go to the end of the drag-reorder list — and so to the
+        // right of every other column in the Calendar's Day view.
+        await supabase.from("staff").insert({ ...payload, position: staff.length });
 
     if (error) {
       setError(
@@ -127,6 +130,43 @@ function StaffPageInner() {
     const { error } = await supabase.from("staff").delete().eq("id", id);
     if (error) setError(error.message);
     else load();
+  }
+
+  function handleDragStart(e: DragEvent, id: string) {
+    // Explicitly set drag data — without this, some browsers don't treat
+    // the gesture as a proper element drag and fall back to things like
+    // native text-selection dragging, which makes the page jump around.
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+    setDraggedId(id);
+  }
+
+  // This order is also what the Calendar reads: Day view's columns left to
+  // right, Week view's rows top to bottom (see loadReferenceData there).
+  async function handleDrop(targetId: string) {
+    const sourceId = draggedId;
+    setDraggedId(null);
+    if (!sourceId || sourceId === targetId) return;
+
+    const fromIndex = staff.findIndex((s) => s.id === sourceId);
+    const toIndex = staff.findIndex((s) => s.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reordered = [...staff];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    setError(null);
+    const results = await Promise.all(
+      reordered.map((s, index) => supabase.from("staff").update({ position: index }).eq("id", s.id))
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      setError(failed.error.message);
+      return;
+    }
+
+    load();
   }
 
   function startEditUserId(s: Staff) {
@@ -171,7 +211,14 @@ function StaffPageInner() {
   return (
     <>
       <NavBar />
-      <div className="page">
+      <div
+        className="page"
+        // Safety net: without this, dropping slightly outside a row's exact
+        // bounds falls through to the browser's default drag-and-drop
+        // handling, which can scroll/jump the page around.
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => e.preventDefault()}
+      >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Staff</h1>
           <button className="primary" onClick={openAddForm}>
@@ -248,6 +295,9 @@ function StaffPageInner() {
             <table>
               <thead>
                 <tr>
+                  <th title="Drag rows to reorder — this is also the order staff appear in on the Calendar">
+                    Order
+                  </th>
                   <th>Name</th>
                   <th>Email</th>
                   <th>Phone</th>
@@ -259,7 +309,23 @@ function StaffPageInner() {
               </thead>
               <tbody>
                 {staff.map((s) => (
-                  <tr key={s.id}>
+                  <tr
+                    key={s.id}
+                    className={draggedId === s.id ? "staff-drag-row dragging" : "staff-drag-row"}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, s.id)}
+                    onDragEnd={() => setDraggedId(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDrop(s.id);
+                    }}
+                  >
+                    <td>
+                      <span className="drag-handle" title="Drag to reorder">
+                        ⠿
+                      </span>
+                    </td>
                     <td>{s.full_name}</td>
                     <td>{s.email}</td>
                     <td>{s.phone}</td>
