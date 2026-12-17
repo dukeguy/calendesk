@@ -85,7 +85,13 @@ type ServiceRef = {
   id: string;
   name: string;
   category: string | null;
+  price: number | null;
 };
+
+/** "£12.50" — used for a single service's price and an appointment's total. */
+function formatPrice(amount: number): string {
+  return `£${amount.toFixed(2)}`;
+}
 
 type AppointmentRow = {
   id: string;
@@ -105,6 +111,7 @@ type AppointmentRow = {
       name: string;
       category: string | null;
       duration_minutes: number;
+      price: number | null;
     } | null;
   }[];
 };
@@ -244,6 +251,15 @@ function CalendarPageInner() {
   // it always starts on today (see the Calendar's "focus on today" note
   // below) and moves only via the Prev/Next/Today controls.
   const [zoomMinutes, setZoomMinutes] = useState(DEFAULT_ZOOM_MINUTES);
+
+  // Used only to decide which appointments have already finished (and so
+  // show greyed out) — refreshed every few minutes rather than on every
+  // render, since exact-to-the-second precision doesn't matter here.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   const [viewMode, setViewMode] = useState<ViewMode>(DEFAULT_VIEW_MODE);
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [prefsReady, setPrefsReady] = useState(false);
@@ -393,7 +409,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
+        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
       );
 
     if (error) {
@@ -416,6 +432,7 @@ function CalendarPageInner() {
             id: l.service_id,
             name: l.services!.name,
             category: l.services!.category,
+            price: l.services!.price,
           }));
         const serviceIdList = orderedServices.map((s) => s.id);
         // The whole event's accent color follows the FIRST service in the
@@ -423,6 +440,11 @@ function CalendarPageInner() {
         // event body (see renderEventContent) so every service's own color
         // shows, not just one.
         const primaryCategory = orderedServices[0]?.category ?? null;
+        // null (not 0) when none of the services have a price set, so the
+        // calendar doesn't show a misleading "£0.00" for them.
+        const totalPrice = orderedServices.some((s) => s.price != null)
+          ? orderedServices.reduce((sum, s) => sum + (s.price ?? 0), 0)
+          : null;
 
         const custName = row.customers ? customerFullName(row.customers) : "";
 
@@ -447,6 +469,7 @@ function CalendarPageInner() {
             customerName: custName,
             customerPhone: row.customers?.phone ?? null,
             services: orderedServices,
+            totalPrice,
             staffName: row.staff?.full_name ?? "",
             recurrenceId: row.recurrence_id,
             recurrenceRule: row.recurrence_rule,
@@ -940,13 +963,24 @@ function CalendarPageInner() {
       customerName?: string;
       customerPhone?: string | null;
       services?: ServiceRef[];
+      totalPrice?: number | null;
       staffName?: string;
       recurrenceId?: string | null;
     };
+    // In Day view the column IS the staff member, so repeating their name on
+    // every appointment is redundant — only Month view (where appointments
+    // from every staff member sit side by side with no such grouping) shows
+    // it.
+    const showStaffName = arg.view.type !== "resourceTimeGridDay";
 
     return (
       <div className="fc-event-custom">
-        <div className="fc-event-custom-time">{arg.timeText}</div>
+        <div className="fc-event-custom-time">
+          {arg.timeText}
+          {props.totalPrice != null && (
+            <span className="fc-event-custom-price"> · {formatPrice(props.totalPrice)}</span>
+          )}
+        </div>
         <div className="fc-event-custom-name">
           {props.customerName || "No customer"}
           {props.customerPhone && (
@@ -972,9 +1006,18 @@ function CalendarPageInner() {
             </span>
           ))}
         </div>
-        {props.staffName && <div className="fc-event-custom-staff">{props.staffName}</div>}
+        {showStaffName && props.staffName && (
+          <div className="fc-event-custom-staff">{props.staffName}</div>
+        )}
       </div>
     );
+  }
+
+  // An appointment that has already finished (its end time is in the past)
+  // is shown greyed out, on every view, so it's clear at a glance which
+  // bookings are done versus still to come.
+  function isPastEvent(end: Date | null): boolean {
+    return !!end && end.getTime() < nowMs;
   }
 
   // Day view: one column per staff member who's on shift that day, plus
@@ -1614,7 +1657,12 @@ function CalendarPageInner() {
                               <button
                                 type="button"
                                 key={e.id}
-                                className="week-grid-event"
+                                className={
+                                  "week-grid-event" +
+                                  (isPastEvent(e.end ? new Date(e.end as string) : null)
+                                    ? " week-grid-event-past"
+                                    : "")
+                                }
                                 onClick={() =>
                                   openEditFormFromEvent({
                                     id: e.id as string,
@@ -1639,6 +1687,17 @@ function CalendarPageInner() {
                                       (e.extendedProps as { customerPhone?: string | null })
                                         .customerPhone
                                     }
+                                  </span>
+                                )}
+                                {(e.extendedProps as { totalPrice?: number | null })
+                                  ?.totalPrice != null && (
+                                  <span className="week-grid-event-price">
+                                    {" "}
+                                    ·{" "}
+                                    {formatPrice(
+                                      (e.extendedProps as { totalPrice?: number | null })
+                                        .totalPrice as number
+                                    )}
                                   </span>
                                 )}
                                 {(e.extendedProps as { recurrenceId?: string | null })
@@ -1672,7 +1731,12 @@ function CalendarPageInner() {
                               <button
                                 type="button"
                                 key={e.id}
-                                className="week-grid-event"
+                                className={
+                                  "week-grid-event" +
+                                  (isPastEvent(e.end ? new Date(e.end as string) : null)
+                                    ? " week-grid-event-past"
+                                    : "")
+                                }
                                 onClick={() =>
                                   openEditFormFromEvent({
                                     id: e.id as string,
@@ -1697,6 +1761,17 @@ function CalendarPageInner() {
                                       (e.extendedProps as { customerPhone?: string | null })
                                         .customerPhone
                                     }
+                                  </span>
+                                )}
+                                {(e.extendedProps as { totalPrice?: number | null })
+                                  ?.totalPrice != null && (
+                                  <span className="week-grid-event-price">
+                                    {" "}
+                                    ·{" "}
+                                    {formatPrice(
+                                      (e.extendedProps as { totalPrice?: number | null })
+                                        .totalPrice as number
+                                    )}
                                   </span>
                                 )}
                                 {(e.extendedProps as { recurrenceId?: string | null })
@@ -1749,6 +1824,7 @@ function CalendarPageInner() {
                 eventDrop={handleEventDrop}
                 eventResize={handleEventResize}
                 eventContent={renderEventContent}
+                eventClassNames={(arg) => (isPastEvent(arg.event.end) ? ["fc-event-past"] : [])}
                 height={viewMode === "day" ? "100%" : "auto"}
                 allDaySlot={false}
                 slotMinTime="07:00:00"

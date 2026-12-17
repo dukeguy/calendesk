@@ -145,6 +145,23 @@ button.primary:disabled {
   opacity: 0.75;
 }
 
+.fc-event-custom-price,
+.week-grid-event-price {
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* An appointment whose end time has already passed — shown greyed out
+   everywhere (Month, Day and the custom Week grid) so it's obvious at a
+   glance which bookings are done. */
+.fc-event-past {
+  opacity: 0.45;
+}
+
+.week-grid-event-past {
+  opacity: 0.45;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

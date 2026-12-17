@@ -23,6 +23,7 @@ export default function NavBar() {
         {isAdmin && <Link href="/staff">Staff</Link>}
         {isAdmin && <Link href="/services">Services</Link>}
         {isAdmin && <Link href="/shifts">Shifts</Link>}
+        {isAdmin && <Link href="/admin">Admin</Link>}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
         {firstName && <span className="navbar-welcome">Welcome, {firstName}</span>}

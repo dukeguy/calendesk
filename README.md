@@ -126,7 +126,12 @@ connected (which it already is).
   with the current time line shown and scrolled into view in Day view. A
   customer's phone number shows next to their name wherever it appears on
   the calendar (events, the Week grid, and the booking popup), so you don't
-  need to open Customers to find it.
+  need to open Customers to find it. The appointment's total price (the sum
+  of its services' prices) shows next to the time, when at least one of its
+  services has a price set. An appointment whose end time has already
+  passed is shown greyed out, on every view. The staff member's name only
+  shows in Month view — Week and Day already group by staff (rows/columns),
+  so it'd just repeat what's obvious from the layout.
   - **Month** — a normal month grid.
   - **Week** — staff as rows, days of the week as columns; each cell lists
     that staff member's bookings for the day (click one to edit), shows
@@ -215,6 +220,11 @@ connected (which it already is).
   category; drag a service up/down within its own category's list to
   reorder it (services can't be dragged into a different category's group).
   This order is used everywhere a service is shown when booking.
+- `/admin` (admin only) — pick a from/to date and export a CSV of every
+  appointment in that range: one row per service booked, with the
+  appointment's date/time, client, staff member, service name and price
+  (an appointment with several services repeats across several rows; one
+  with none still gets a row, with those two columns blank).
 - `/login` — staff sign-in (Supabase Auth, email + password).
 
 ## Natural next steps
