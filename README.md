@@ -1,7 +1,6 @@
 # Calendesk
 
-Internal staff calendar, customer database and service database — a lean
-replacement for the booking/calendar part of Fresha, built with Next.js and
+Internal staff calendar, customer database and service database — built with Next.js and
 Supabase. No public client-facing booking page; this is a staff-only tool.
 
 ## Stack
