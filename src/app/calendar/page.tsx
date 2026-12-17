@@ -505,7 +505,8 @@ function CalendarPageInner() {
   }
 
   // Blocked times are kept separate from `events` (appointments only) and
-  // merged into `allEvents` below — a grey, non-bookable slot with a
+  // merged into `allEvents` below — a grey, non-bookable (for customers —
+  // still draggable/resizable by staff, same as an appointment) slot with a
   // free-text label instead of a customer/service booking.
   const blockedTimeEvents = useMemo<EventInput[]>(
     () =>
@@ -518,7 +519,6 @@ function CalendarPageInner() {
         backgroundColor: "#e4e4e4",
         borderColor: "#aaaaaa",
         textColor: "#555555",
-        editable: false,
         extendedProps: {
           isBlocked: true,
           blockedId: b.id,
@@ -1078,36 +1078,63 @@ function CalendarPageInner() {
     loadAppointments();
   }
 
+  // A blocked time's FullCalendar event id is "blocked-<uuid>" (not the
+  // blocked_times row's own id — see blockedTimeEvents), so dragging/resizing
+  // one needs to target the right table and the right id.
   async function handleEventDrop(dropInfo: EventDropArg) {
     const { event } = dropInfo;
-    const { error } = await supabase
-      .from("appointments")
-      .update({
-        start_time: event.start?.toISOString(),
-        end_time: event.end?.toISOString(),
-      })
-      .eq("id", event.id);
+    const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+    const { error } = props.isBlocked
+      ? await supabase
+          .from("blocked_times")
+          .update({
+            start_time: event.start?.toISOString(),
+            end_time: event.end?.toISOString(),
+          })
+          .eq("id", props.blockedId)
+      : await supabase
+          .from("appointments")
+          .update({
+            start_time: event.start?.toISOString(),
+            end_time: event.end?.toISOString(),
+          })
+          .eq("id", event.id);
 
     if (error) {
       setError(error.message);
       dropInfo.revert();
+      return;
     }
+
+    if (props.isBlocked) loadBlockedTimes();
   }
 
   async function handleEventResize(resizeInfo: EventResizeDoneArg) {
     const { event } = resizeInfo;
-    const { error } = await supabase
-      .from("appointments")
-      .update({
-        start_time: event.start?.toISOString(),
-        end_time: event.end?.toISOString(),
-      })
-      .eq("id", event.id);
+    const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+    const { error } = props.isBlocked
+      ? await supabase
+          .from("blocked_times")
+          .update({
+            start_time: event.start?.toISOString(),
+            end_time: event.end?.toISOString(),
+          })
+          .eq("id", props.blockedId)
+      : await supabase
+          .from("appointments")
+          .update({
+            start_time: event.start?.toISOString(),
+            end_time: event.end?.toISOString(),
+          })
+          .eq("id", event.id);
 
     if (error) {
       setError(error.message);
       resizeInfo.revert();
+      return;
     }
+
+    if (props.isBlocked) loadBlockedTimes();
   }
 
   function renderEventContent(arg: EventContentArg) {
