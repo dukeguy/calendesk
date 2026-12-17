@@ -395,6 +395,14 @@ button.active-view {
   margin-bottom: 10px;
 }
 
+/* Day view's card fills the remaining viewport height (see the inline flex
+   styles in page.tsx) and scrolls its own time grid internally — no bottom
+   margin to waste, and it needs to actually clip to its own box. */
+.calendar-day-card {
+  margin-bottom: 0;
+  overflow: hidden;
+}
+
 .calendar-compact .week-grid-table th,
 .calendar-compact .week-grid-table td {
   padding: 4px 6px;

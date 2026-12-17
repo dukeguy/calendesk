@@ -267,24 +267,6 @@ function CalendarPageInner() {
     calendarRef.current?.getApi().gotoDate(currentDate);
   }, [currentDate, viewMode]);
 
-  // Scroll the page itself so the current time is in view in Day view.
-  // FullCalendar's own `scrollTime` only scrolls an internal scroll
-  // container, which doesn't exist here (height="auto" renders the whole
-  // 07:00–21:00 grid with no internal scrollbar — the page scrolls
-  // instead), so it has no effect on its own. Scroll manually to the red
-  // "now" line when today is showing, or to the matching time slot
-  // otherwise, after FullCalendar has had a moment to render/re-render.
-  useEffect(() => {
-    if (!prefsReady || viewMode !== "day") return;
-    const timer = setTimeout(() => {
-      const nowLine = document.querySelector(".fc-timegrid-now-indicator-line");
-      const target =
-        nowLine ?? document.querySelector(`.fc-timegrid-slot-lane[data-time="${initialScrollTime()}"]`);
-      target?.scrollIntoView({ block: "center" });
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [prefsReady, viewMode, currentDate, zoomMinutes]);
-
   function changeView(mode: ViewMode) {
     setViewMode(mode);
     localStorage.setItem(VIEW_STORAGE_KEY, mode);
@@ -1426,10 +1408,24 @@ function CalendarPageInner() {
     </form>
   );
 
+  const isDayView = viewMode === "day";
+
   return (
-    <>
+    // Day view fills the viewport and scrolls its own time grid internally
+    // (via FullCalendar's height="100%" + scrollTime) instead of growing the
+    // whole page — the wrapper is exactly 100vh (NavBar included) so nothing
+    // overflows it, and `.calendar-day-card` below is the flex child that
+    // actually stretches and scrolls. Month/Week keep the normal page flow.
+    <div style={isDayView ? { display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden" } : undefined}>
       <NavBar />
-      <div className="page calendar-compact" style={{ maxWidth: 1100 }}>
+      <div
+        className="page calendar-compact"
+        style={
+          isDayView
+            ? { maxWidth: 1100, flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
+            : { maxWidth: 1100 }
+        }
+      >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Calendar</h1>
           <button className="primary" onClick={() => openNewForm()}>
@@ -1555,7 +1551,10 @@ function CalendarPageInner() {
           </div>
         </div>
 
-        <div className="card">
+        <div
+          className={isDayView ? "card calendar-day-card" : "card"}
+          style={isDayView ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : undefined}
+        >
           {!prefsReady ? (
             <p>Loading…</p>
           ) : viewMode === "week" ? (
@@ -1700,50 +1699,56 @@ function CalendarPageInner() {
               </table>
             </div>
           ) : (
-            <FullCalendar
-              key={viewMode}
-              ref={calendarRef}
-              plugins={[
-                dayGridPlugin,
-                timeGridPlugin,
-                interactionPlugin,
-                resourcePlugin,
-                resourceTimeGridPlugin,
-              ]}
-              initialView={viewMode === "month" ? "dayGridMonth" : "resourceTimeGridDay"}
-              initialDate={currentDate}
-              headerToolbar={false}
-              resources={viewMode === "day" ? dayResources : undefined}
-              resourceLabelClassNames={(arg) =>
-                (arg.resource.extendedProps as { offToday?: boolean }).offToday
-                  ? ["resource-off-today"]
-                  : []
-              }
-              resourceLaneClassNames={(arg) =>
-                (arg.resource.extendedProps as { offToday?: boolean }).offToday
-                  ? ["resource-off-today"]
-                  : []
-              }
-              dateClick={handleDateClick}
-              events={events}
-              eventClick={openEditForm}
-              editable={true}
-              eventDrop={handleEventDrop}
-              eventResize={handleEventResize}
-              eventContent={renderEventContent}
-              height="auto"
-              slotMinTime="07:00:00"
-              slotMaxTime="21:00:00"
-              slotDuration={slotDuration}
-              slotLabelInterval={slotLabelInterval}
-              nowIndicator
-              scrollTime={initialScrollTime()}
-              scrollTimeReset
-            />
+            // Day view needs its own flex-sized wrapper so FullCalendar's
+            // height="100%" has a real height to fill (and scroll within) —
+            // "100%" of an auto-height parent resolves to nothing.
+            <div style={isDayView ? { flex: "1 1 auto", minHeight: 0, position: "relative" } : undefined}>
+              <FullCalendar
+                key={viewMode}
+                ref={calendarRef}
+                plugins={[
+                  dayGridPlugin,
+                  timeGridPlugin,
+                  interactionPlugin,
+                  resourcePlugin,
+                  resourceTimeGridPlugin,
+                ]}
+                initialView={viewMode === "month" ? "dayGridMonth" : "resourceTimeGridDay"}
+                initialDate={currentDate}
+                headerToolbar={false}
+                resources={viewMode === "day" ? dayResources : undefined}
+                resourceLabelClassNames={(arg) =>
+                  (arg.resource.extendedProps as { offToday?: boolean }).offToday
+                    ? ["resource-off-today"]
+                    : []
+                }
+                resourceLaneClassNames={(arg) =>
+                  (arg.resource.extendedProps as { offToday?: boolean }).offToday
+                    ? ["resource-off-today"]
+                    : []
+                }
+                dateClick={handleDateClick}
+                events={events}
+                eventClick={openEditForm}
+                editable={true}
+                eventDrop={handleEventDrop}
+                eventResize={handleEventResize}
+                eventContent={renderEventContent}
+                height={viewMode === "day" ? "100%" : "auto"}
+                allDaySlot={false}
+                slotMinTime="07:00:00"
+                slotMaxTime="21:00:00"
+                slotDuration={slotDuration}
+                slotLabelInterval={slotLabelInterval}
+                nowIndicator
+                scrollTime={initialScrollTime()}
+                scrollTimeReset
+              />
+            </div>
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

@@ -143,7 +143,12 @@ connected (which it already is).
     (down to 5-minute increments). Clicking inside a staff member's column
     defaults a new booking to them. Someone who's normally scheduled that
     day but is excluded by a one-off override keeps their column too —
-    labeled "(Off today)" and greyed out — rather than disappearing.
+    labeled "(Off today)" and greyed out, and not clickable to book — rather
+    than disappearing. No all-day row (this is a staff booking calendar, not
+    one with all-day events). Fills the screen and scrolls its own time grid
+    internally — the page itself doesn't scroll — and always opens scrolled
+    to the current time, both on first load and whenever you switch to it,
+    change date, or refresh.
 
     These per-staff columns use FullCalendar's "Resource Time Grid" feature,
     which is part of FullCalendar Premium/Scheduler — a paid add-on for
