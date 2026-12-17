@@ -142,6 +142,18 @@ function repeatLabel(frequency: RepeatFrequency): string {
   return REPEAT_OPTIONS.find((o) => o.value === frequency)?.label ?? "Weekly";
 }
 
+// There's no true "forever" with materialized rows — "No end" instead books
+// out a generous, concrete horizon (roughly 2 years) for each frequency, so
+// it behaves like "no end" in practice without ever-growing, unbounded data.
+const NO_END_OCCURRENCE_COUNT: Record<RepeatFrequency, number> = {
+  weekly: 104,
+  biweekly: 52,
+  every3: 35,
+  every4: 26,
+  monthly: 24,
+};
+const MAX_OCCURRENCES = 104;
+
 /** Start times for each occurrence of a repeating series, `count` long
  * (including the first one). Weekly-ish frequencies step by whole weeks;
  * "monthly" steps by calendar months (same date each month, so it can land
@@ -329,6 +341,7 @@ function CalendarPageInner() {
   // just reflects whether the one being edited is part of a series.
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatFrequency, setRepeatFrequency] = useState<RepeatFrequency>("weekly");
+  const [repeatEndMode, setRepeatEndMode] = useState<"count" | "noEnd">("count");
   const [repeatCount, setRepeatCount] = useState(4);
   const [editingRecurrenceId, setEditingRecurrenceId] = useState<string | null>(null);
   const [editingRecurrenceLabel, setEditingRecurrenceLabel] = useState<string | null>(null);
@@ -481,6 +494,7 @@ function CalendarPageInner() {
     setError(null);
     setRepeatEnabled(false);
     setRepeatFrequency("weekly");
+    setRepeatEndMode("count");
     setRepeatCount(4);
     setEditingRecurrenceId(null);
     setEditingRecurrenceLabel(null);
@@ -676,21 +690,30 @@ function CalendarPageInner() {
     }
 
     // Creating a new appointment — one row, or (if "Repeat" is on) several
-    // rows sharing a generated recurrence_id, one per occurrence.
-    const occurrenceCount = repeatEnabled ? Math.max(2, Math.min(52, Math.round(repeatCount))) : 1;
+    // rows sharing a generated recurrence_id, one per occurrence. Each
+    // occurrence's id is generated client-side so appointment_services can
+    // be linked up without depending on the order rows come back in.
+    const occurrenceCount = !repeatEnabled
+      ? 1
+      : repeatEndMode === "noEnd"
+      ? NO_END_OCCURRENCE_COUNT[repeatFrequency]
+      : Math.max(2, Math.min(MAX_OCCURRENCES, Math.round(repeatCount)));
     const recurrenceId = repeatEnabled ? crypto.randomUUID() : null;
-    const recurrenceRule = recurrenceId ? repeatLabel(repeatFrequency) : null;
+    const recurrenceRule = recurrenceId
+      ? repeatEndMode === "noEnd"
+        ? `${repeatLabel(repeatFrequency)}, no end date`
+        : repeatLabel(repeatFrequency)
+      : null;
     const firstStart = new Date(start);
     const durationMs = new Date(end).getTime() - firstStart.getTime();
     const occurrenceStarts = repeatEnabled
       ? computeRepeatStarts(firstStart, repeatFrequency, occurrenceCount)
       : [firstStart];
 
-    let firstAppointmentId: string | null = null;
-
-    for (const occStart of occurrenceStarts) {
+    const appointmentRows = occurrenceStarts.map((occStart) => {
       const occEnd = new Date(occStart.getTime() + durationMs);
-      const payload = {
+      return {
+        id: crypto.randomUUID(),
         staff_id: staffId || null,
         customer_id: customerId || null,
         start_time: occStart.toISOString(),
@@ -698,39 +721,36 @@ function CalendarPageInner() {
         recurrence_id: recurrenceId,
         recurrence_rule: recurrenceRule,
       };
+    });
 
-      const { data, error } = await supabase
-        .from("appointments")
-        .insert(payload)
-        .select("id")
-        .single();
-      if (error) {
-        setError(error.message);
+    const { error: insertError } = await supabase.from("appointments").insert(appointmentRows);
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
+
+    if (serviceIds.length > 0) {
+      const serviceLinkRows = appointmentRows.flatMap((row) =>
+        serviceIds.map((service_id, position) => ({
+          appointment_id: row.id,
+          service_id,
+          position,
+        }))
+      );
+      const { error: linkError } = await supabase
+        .from("appointment_services")
+        .insert(serviceLinkRows);
+      if (linkError) {
+        setError(linkError.message);
         return;
-      }
-      const appointmentId = data.id as string;
-      if (!firstAppointmentId) firstAppointmentId = appointmentId;
-
-      if (serviceIds.length > 0) {
-        const { error: linkError } = await supabase.from("appointment_services").insert(
-          serviceIds.map((service_id, position) => ({
-            appointment_id: appointmentId,
-            service_id,
-            position,
-          }))
-        );
-        if (linkError) {
-          setError(linkError.message);
-          return;
-        }
       }
     }
 
-    if (confirmedBy && firstAppointmentId) {
+    if (confirmedBy) {
       await logKioskAction({
         staffId: confirmedBy.id,
         action: "appointment_create",
-        recordId: firstAppointmentId,
+        recordId: appointmentRows[0]?.id ?? null,
       });
     }
 
@@ -1202,20 +1222,46 @@ function CalendarPageInner() {
                 </select>
               </div>
               <div className="field">
-                <label>Number of appointments</label>
-                <input
-                  type="number"
-                  min={2}
-                  max={52}
-                  value={repeatCount}
-                  onChange={(e) => setRepeatCount(Number(e.target.value))}
-                />
+                <label>Ends</label>
+                <select
+                  value={repeatEndMode}
+                  onChange={(e) => setRepeatEndMode(e.target.value as "count" | "noEnd")}
+                >
+                  <option value="count">After a number of appointments</option>
+                  <option value="noEnd">No end date</option>
+                </select>
               </div>
+              {repeatEndMode === "count" && (
+                <div className="field">
+                  <label>Number of appointments</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={MAX_OCCURRENCES}
+                    value={repeatCount}
+                    onChange={(e) => setRepeatCount(Number(e.target.value))}
+                  />
+                </div>
+              )}
               <p style={{ gridColumn: "1 / -1", fontSize: 12, color: "#888", margin: 0 }}>
-                Creates {Math.max(2, Math.min(52, Math.round(repeatCount || 2)))} appointments in
-                total, {REPEAT_OPTIONS.find((o) => o.value === repeatFrequency)?.label.toLowerCase()},
-                starting at the time above. Each one can be edited or deleted individually
-                afterwards.
+                {repeatEndMode === "noEnd" ? (
+                  <>
+                    No end date books out the next{" "}
+                    {NO_END_OCCURRENCE_COUNT[repeatFrequency]}{" "}
+                    appointments (roughly 2 years),{" "}
+                    {REPEAT_OPTIONS.find((o) => o.value === repeatFrequency)?.label.toLowerCase()} —
+                    there's no such thing as a truly infinite series, so if it's still going after
+                    that, just repeat it again from the last booked date.
+                  </>
+                ) : (
+                  <>
+                    Creates {Math.max(2, Math.min(MAX_OCCURRENCES, Math.round(repeatCount || 2)))}{" "}
+                    appointments in total,{" "}
+                    {REPEAT_OPTIONS.find((o) => o.value === repeatFrequency)?.label.toLowerCase()},
+                    starting at the time above.
+                  </>
+                )}{" "}
+                Each one can be edited or deleted individually afterwards.
               </p>
             </div>
           )}

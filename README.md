@@ -153,11 +153,14 @@ connected (which it already is).
 
   Ticking "Repeat this appointment" when booking (new appointments only)
   creates a series — pick how often (weekly, every 2/3/4 weeks, or monthly)
-  and how many appointments in total — each occurrence is its own normal
-  appointment afterwards, shown with a small 🔁. Editing one occurrence only
-  changes that one; the booking popup shows a note when it's part of a
-  series. Deleting one that's part of a series asks whether to delete just
-  that occurrence or every appointment in the series.
+  and whether it ends after a set number of appointments or has "No end
+  date" (books out roughly 2 years' worth, since nothing can be truly
+  infinite — just repeat it again from the last date if it's still going).
+  Each occurrence is its own normal appointment afterwards, shown with a
+  small 🔁. Editing one occurrence only changes that one; the booking popup
+  shows a note when it's part of a series. Deleting one that's part of a
+  series asks whether to delete just that occurrence or every appointment
+  in the series.
 - `/shifts` (admin only) — set each staff member's normal weekly hours (a
   day-by-day start/end time, or "Off"). Their schedule can repeat weekly, or
   rotate over 2, 3 or 4 weeks — pick a rotation length and a "Week 1 starts
