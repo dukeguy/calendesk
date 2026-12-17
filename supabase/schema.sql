@@ -1,0 +1,65 @@
+-- Run this in the Supabase SQL editor (Project > SQL Editor > New query) once
+-- your Supabase project is created. It sets up the four core tables and
+-- locks them down so only logged-in staff (authenticated users) can read/write.
+
+create extension if not exists "pgcrypto";
+
+create table if not exists staff (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  email text,
+  phone text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists customers (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  email text,
+  phone text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists services (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  duration_minutes int not null default 30,
+  price numeric(10, 2),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists appointments (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid references staff (id) on delete set null,
+  customer_id uuid references customers (id) on delete set null,
+  service_id uuid references services (id) on delete set null,
+  start_time timestamptz not null,
+  end_time timestamptz not null,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- Row-level security: only authenticated (logged-in staff) users can
+-- read or write. There is no public/anonymous access to any of this data.
+
+alter table staff enable row level security;
+alter table customers enable row level security;
+alter table services enable row level security;
+alter table appointments enable row level security;
+
+create policy "Authenticated full access" on staff
+  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
+create policy "Authenticated full access" on customers
+  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
+create policy "Authenticated full access" on services
+  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
+create policy "Authenticated full access" on appointments
+  for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
+-- Helpful indexes for calendar queries
+create index if not exists appointments_start_time_idx on appointments (start_time);
+create index if not exists appointments_staff_id_idx on appointments (staff_id);
