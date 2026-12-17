@@ -134,6 +134,12 @@ button.primary:disabled {
   word-break: break-word;
 }
 
+.fc-event-custom-phone,
+.week-grid-event-phone {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -370,4 +376,89 @@ button.active-view {
   background: #2563eb;
   color: #fff;
   border-color: #2563eb;
+}
+
+/* Calendar page: tighter spacing/fonts throughout, so more of the day/week
+   fits on screen at once without scrolling. Scoped to .calendar-compact so
+   it doesn't affect tables/cards on other pages. */
+.page.calendar-compact {
+  padding: 12px 20px 20px;
+}
+
+.calendar-compact .card {
+  padding: 8px;
+  margin-bottom: 10px;
+}
+
+.calendar-compact .week-grid-table th,
+.calendar-compact .week-grid-table td {
+  padding: 4px 6px;
+}
+
+.calendar-compact .week-grid-event {
+  padding: 2px 5px;
+  margin-bottom: 2px;
+  font-size: 11px;
+}
+
+.calendar-compact .week-grid-add {
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
+.calendar-compact .fc-event-custom {
+  padding: 1px 3px;
+  line-height: 1.15;
+}
+
+.calendar-compact .fc-event-custom-time {
+  font-size: 10px;
+}
+
+.calendar-compact .fc-event-custom-name {
+  font-size: 11px;
+}
+
+.calendar-compact .fc-event-custom-service,
+.calendar-compact .fc-event-custom-staff {
+  font-size: 9px;
+}
+
+.calendar-compact .fc-event-custom-chips {
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.calendar-compact .fc-service-chip {
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+/* FullCalendar's own rows/headers — shrink Month view's day cells and the
+   Day view's time-grid slot height so more rows fit in view. */
+.calendar-compact .fc-daygrid-day-frame {
+  min-height: 64px;
+}
+
+.calendar-compact .fc-daygrid-day-top {
+  font-size: 11px;
+}
+
+.calendar-compact .fc-col-header-cell-cushion {
+  font-size: 12px;
+  padding: 2px 4px;
+}
+
+.calendar-compact .fc-timegrid-slot {
+  height: 1.4em;
+}
+
+.calendar-compact .fc-timegrid-axis-cushion,
+.calendar-compact .fc-timegrid-slot-label-cushion {
+  font-size: 10px;
+  padding: 0 4px;
+}
+
+.calendar-compact .fc-resource-timeline-divider {
+  width: 2px;
 }

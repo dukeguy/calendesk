@@ -120,9 +120,13 @@ connected (which it already is).
 ## What's here
 
 - `/calendar` — the main view, with its own Month / Week / Day switcher and
-  Prev / Today / Next controls (independent of each other, so switching view
-  keeps your place). Always opens on today, with the current time line shown
-  and scrolled into view in Day view.
+  Prev / Today / Next controls, plus a date picker next to them to jump
+  straight to any date instead of clicking Next repeatedly (independent of
+  each other, so switching view keeps your place). Always opens on today,
+  with the current time line shown and scrolled into view in Day view. A
+  customer's phone number shows next to their name wherever it appears on
+  the calendar (events, the Week grid, and the booking popup), so you don't
+  need to open Customers to find it.
   - **Month** — a normal month grid.
   - **Week** — staff as rows, days of the week as columns; each cell lists
     that staff member's bookings for the day (click one to edit), shows

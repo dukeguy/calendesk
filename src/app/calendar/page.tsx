@@ -89,7 +89,7 @@ type AppointmentRow = {
   recurrence_id: string | null;
   recurrence_rule: string | null;
   staff: { full_name: string } | null;
-  customers: { first_name: string; last_name: string | null } | null;
+  customers: { first_name: string; last_name: string | null; phone: string | null } | null;
   appointment_services: {
     service_id: string;
     position: number | null;
@@ -106,6 +106,12 @@ function toLocalInputValue(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
     date.getHours()
   )}:${pad(date.getMinutes())}`;
+}
+
+/** Date-only "YYYY-MM-DD" (local, not UTC) for an <input type="date">. */
+function toLocalDateValue(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /** Adds `minutes` to a datetime-local input value, returning the same format. */
@@ -272,6 +278,16 @@ function CalendarPageInner() {
     setCurrentDate(new Date());
   }
 
+  // Jump straight to a chosen date (from the date picker), instead of
+  // clicking Prev/Next repeatedly.
+  function goToDate(value: string) {
+    if (!value) return;
+    // value is "YYYY-MM-DD" from <input type="date">; parse as local, not UTC.
+    const [y, m, d] = value.split("-").map(Number);
+    if (!y || !m || !d) return;
+    setCurrentDate(new Date(y, m - 1, d));
+  }
+
   function viewTitle(): string {
     if (viewMode === "month") {
       return currentDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
@@ -323,6 +339,7 @@ function CalendarPageInner() {
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
+  const [selectedCustomerPhone, setSelectedCustomerPhone] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
   // Customer search results come straight from the database as the user
   // types — there are thousands of customers, far too many to load and
@@ -370,7 +387,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
+        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone), appointment_services(service_id, position, services:service_id(name,category,duration_minutes))"
       );
 
     if (error) {
@@ -422,6 +439,7 @@ function CalendarPageInner() {
             serviceIds: serviceIdList,
             notes: row.notes,
             customerName: custName,
+            customerPhone: row.customers?.phone ?? null,
             services: orderedServices,
             staffName: row.staff?.full_name ?? "",
             recurrenceId: row.recurrence_id,
@@ -485,6 +503,7 @@ function CalendarPageInner() {
     setStaffId("");
     setCustomerId("");
     setSelectedCustomerName("");
+    setSelectedCustomerPhone("");
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds([]);
@@ -529,6 +548,7 @@ function CalendarPageInner() {
       staffId: string | null;
       customerId: string | null;
       customerName?: string;
+      customerPhone?: string | null;
       serviceIds: string[];
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
@@ -538,6 +558,7 @@ function CalendarPageInner() {
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setSelectedCustomerName(props.customerName ?? "");
+    setSelectedCustomerPhone(props.customerPhone ?? "");
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
@@ -850,6 +871,7 @@ function CalendarPageInner() {
   function renderEventContent(arg: EventContentArg) {
     const props = arg.event.extendedProps as {
       customerName?: string;
+      customerPhone?: string | null;
       services?: ServiceRef[];
       staffName?: string;
       recurrenceId?: string | null;
@@ -860,6 +882,9 @@ function CalendarPageInner() {
         <div className="fc-event-custom-time">{arg.timeText}</div>
         <div className="fc-event-custom-name">
           {props.customerName || "No customer"}
+          {props.customerPhone && (
+            <span className="fc-event-custom-phone"> · {props.customerPhone}</span>
+          )}
           {props.recurrenceId && (
             <span title="Part of a repeating appointment" style={{ marginLeft: 4 }}>
               🔁
@@ -998,12 +1023,18 @@ function CalendarPageInner() {
           <label>Customer</label>
           {customerId && selectedCustomerName ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ flex: 1 }}>{selectedCustomerName}</span>
+              <span style={{ flex: 1 }}>
+                {selectedCustomerName}
+                {selectedCustomerPhone && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>· {selectedCustomerPhone}</span>
+                )}
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   setCustomerId("");
                   setSelectedCustomerName("");
+                  setSelectedCustomerPhone("");
                   setCustomerSearch("");
                   setCustomerSearchResults([]);
                 }}
@@ -1041,11 +1072,15 @@ function CalendarPageInner() {
                         onClick={() => {
                           setCustomerId(c.id);
                           setSelectedCustomerName(customerFullName(c));
+                          setSelectedCustomerPhone(c.phone ?? "");
                           setCustomerSearch("");
                           setCustomerSearchResults([]);
                         }}
                       >
                         {customerFullName(c)}
+                        {c.phone && (
+                          <span style={{ color: "#888" }}> · {c.phone}</span>
+                        )}
                       </button>
                     ))
                   )}
@@ -1288,7 +1323,7 @@ function CalendarPageInner() {
   return (
     <>
       <NavBar />
-      <div className="page" style={{ maxWidth: 1100 }}>
+      <div className="page calendar-compact" style={{ maxWidth: 1100 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1>Calendar</h1>
           <button className="primary" onClick={() => openNewForm()}>
@@ -1344,7 +1379,7 @@ function CalendarPageInner() {
             alignItems: "center",
             flexWrap: "wrap",
             gap: 10,
-            margin: "12px 0",
+            margin: "8px 0",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1357,6 +1392,13 @@ function CalendarPageInner() {
             <button type="button" onClick={() => shiftCurrentDate(1)} title="Next">
               ›
             </button>
+            <input
+              type="date"
+              value={toLocalDateValue(currentDate)}
+              onChange={(e) => goToDate(e.target.value)}
+              title="Jump to a date"
+              style={{ width: "auto" }}
+            />
             <span style={{ fontWeight: 600, marginLeft: 8 }}>{viewTitle()}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -1412,7 +1454,7 @@ function CalendarPageInner() {
             <p>Loading…</p>
           ) : viewMode === "week" ? (
             <div style={{ overflowX: "auto" }}>
-              <table>
+              <table className="week-grid-table">
                 <thead>
                   <tr>
                     <th style={{ whiteSpace: "nowrap" }}>Staff</th>
@@ -1468,6 +1510,17 @@ function CalendarPageInner() {
                                 })}{" "}
                                 {(e.extendedProps as { customerName?: string })?.customerName ||
                                   "No customer"}
+                                {(e.extendedProps as { customerPhone?: string | null })
+                                  ?.customerPhone && (
+                                  <span className="week-grid-event-phone">
+                                    {" "}
+                                    ·{" "}
+                                    {
+                                      (e.extendedProps as { customerPhone?: string | null })
+                                        .customerPhone
+                                    }
+                                  </span>
+                                )}
                                 {(e.extendedProps as { recurrenceId?: string | null })
                                   ?.recurrenceId && (
                                   <span title="Part of a repeating appointment"> 🔁</span>
@@ -1515,6 +1568,17 @@ function CalendarPageInner() {
                                 })}{" "}
                                 {(e.extendedProps as { customerName?: string })?.customerName ||
                                   "No customer"}
+                                {(e.extendedProps as { customerPhone?: string | null })
+                                  ?.customerPhone && (
+                                  <span className="week-grid-event-phone">
+                                    {" "}
+                                    ·{" "}
+                                    {
+                                      (e.extendedProps as { customerPhone?: string | null })
+                                        .customerPhone
+                                    }
+                                  </span>
+                                )}
                                 {(e.extendedProps as { recurrenceId?: string | null })
                                   ?.recurrenceId && (
                                   <span title="Part of a repeating appointment"> 🔁</span>
