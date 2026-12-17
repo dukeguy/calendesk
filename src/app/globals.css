@@ -403,6 +403,10 @@ button.active-view {
   overflow: hidden;
 }
 
+.week-grid-table {
+  width: 100%;
+}
+
 .calendar-compact .week-grid-table th,
 .calendar-compact .week-grid-table td {
   padding: 4px 6px;
