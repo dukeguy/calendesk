@@ -103,6 +103,62 @@ a:hover {
   color: #1d4ed8;
 }
 
+/* The site-wide scrolling announcement banner — rendered once in the root
+   layout, above everything else, so it's the same on every page. */
+.announcement-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.announcement-banner-track {
+  display: flex;
+  white-space: nowrap;
+  animation: announcement-scroll 22s linear infinite;
+}
+
+.announcement-banner-text {
+  padding-right: 80px;
+}
+
+@keyframes announcement-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.announcement-banner-close {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 10px;
+  opacity: 0.85;
+}
+
+.announcement-banner-close:hover {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-banner-track {
+    animation: none;
+    overflow-x: auto;
+  }
+}
+
 .page {
   max-width: 960px;
   margin: 0 auto;

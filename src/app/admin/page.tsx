@@ -4,7 +4,14 @@ import { useEffect, useState } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
-import { supabase, customerFullName, Feedback, FeedbackCategory, FeedbackStatus } from "@/lib/supabaseClient";
+import {
+  supabase,
+  customerFullName,
+  Feedback,
+  FeedbackCategory,
+  FeedbackStatus,
+  AnnouncementSeverity,
+} from "@/lib/supabaseClient";
 
 type ExportRow = {
   start_time: string;
@@ -32,6 +39,158 @@ function csvField(value: string): string {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
+}
+
+const ANNOUNCEMENT_SEVERITY_OPTIONS: { value: AnnouncementSeverity; label: string }[] = [
+  { value: "info", label: "Info (blue)" },
+  { value: "warning", label: "Warning (amber)" },
+  { value: "urgent", label: "Urgent (red)" },
+];
+
+const ANNOUNCEMENT_SEVERITY_STYLES: Record<AnnouncementSeverity, { background: string; color: string }> = {
+  info: { background: "#2563eb", color: "#ffffff" },
+  warning: { background: "#f59e0b", color: "#1a1a1a" },
+  urgent: { background: "#dc2626", color: "#ffffff" },
+};
+
+/** The scrolling banner shown across the top of every page — on/off, its
+ * message and its colour, all in one row (id = 1) kept up to date in place.
+ * See AnnouncementBanner.tsx for where it's rendered. */
+function AnnouncementPanel() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [severity, setSeverity] = useState<AnnouncementSeverity>("info");
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("app_announcement")
+      .select("message, enabled, severity")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (queryError) setError(queryError.message);
+    else if (data) {
+      setMessage(data.message ?? "");
+      setEnabled(data.enabled);
+      setSeverity(data.severity);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function handleSave() {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+
+    const { error: updateError } = await supabase
+      .from("app_announcement")
+      .update({ message: message.trim(), enabled, severity, updated_at: new Date().toISOString() })
+      .eq("id", 1);
+
+    setSaving(false);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setSaved(true);
+  }
+
+  const previewStyle = ANNOUNCEMENT_SEVERITY_STYLES[severity];
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Announcement banner</h2>
+      <p style={{ color: "#666", marginTop: -8 }}>
+        A scrolling message across the top of the app for every signed-in member of staff — use it
+        for anything they need to know before they start (a closure, a new feature, a reminder).
+        Turn it off when it's no longer needed.
+      </p>
+
+      {loading ? (
+        <p>Loading…</p>
+      ) : (
+        <>
+          <div className="field">
+            <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />
+              Show this banner
+            </label>
+          </div>
+
+          <div className="field">
+            <label>Message</label>
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={2}
+              placeholder="e.g. Closed early on 24th December — see you on the 27th!"
+            />
+          </div>
+
+          <div className="field" style={{ maxWidth: 240 }}>
+            <label>Colour</label>
+            <select
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value as AnnouncementSeverity)}
+            >
+              {ANNOUNCEMENT_SEVERITY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {(enabled && message.trim()) ? (
+            <div className="field">
+              <label>Preview</label>
+              <div
+                className="announcement-banner"
+                style={{
+                  background: previewStyle.background,
+                  color: previewStyle.color,
+                  borderRadius: 6,
+                  position: "relative",
+                }}
+              >
+                <div className="announcement-banner-track">
+                  <span className="announcement-banner-text">{message}</span>
+                  <span className="announcement-banner-text">{message}</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {error && <p className="error-text">{error}</p>}
+          {saved && <p style={{ color: "#166534" }}>Saved.</p>}
+
+          <button
+            type="button"
+            className="primary"
+            onClick={handleSave}
+            disabled={saving}
+            style={{ marginTop: 8 }}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 type FeedbackRow = Feedback & { staff: { full_name: string } | null };
@@ -303,6 +462,8 @@ function AdminExportPageInner() {
     <>
       <NavBar />
       <div className="page" style={{ maxWidth: 700 }}>
+        <AnnouncementPanel />
+
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Export appointments</h2>
           <p style={{ color: "#666", marginTop: -8 }}>

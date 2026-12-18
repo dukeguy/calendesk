@@ -103,6 +103,18 @@ export type Feedback = {
   created_at: string;
 };
 
+export type AnnouncementSeverity = "info" | "warning" | "urgent";
+
+// The single site-wide announcement banner row — set on the Admin page,
+// shown to every logged-in staff member. Always id = 1 (a singleton).
+export type AppAnnouncement = {
+  id: number;
+  message: string;
+  enabled: boolean;
+  severity: AnnouncementSeverity;
+  updated_at: string;
+};
+
 // A staff member's recurring weekly schedule — one row per weekday they
 // work. No row for a given day_of_week means they don't normally work it.
 // 0 = Sunday … 6 = Saturday.

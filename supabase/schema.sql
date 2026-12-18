@@ -337,6 +337,30 @@ create policy "Admin delete access" on feedback
 
 grant select, insert, update, delete on feedback to authenticated;
 
+-- A single site-wide announcement banner, set from the Admin page, shown as
+-- a scrolling bar across the top of the app for every logged-in staff
+-- member. A single row (id pinned to 1), not a list of banners — only ever
+-- one thing showing at a time.
+create table if not exists app_announcement (
+  id int primary key default 1,
+  message text not null default '',
+  enabled boolean not null default false,
+  severity text not null default 'info' check (severity in ('info', 'warning', 'urgent')),
+  updated_at timestamptz not null default now(),
+  check (id = 1)
+);
+
+insert into app_announcement (id) values (1) on conflict (id) do nothing;
+
+alter table app_announcement enable row level security;
+
+create policy "Authenticated read access" on app_announcement
+  for select using (auth.role() = 'authenticated' and not is_current_user_blocked());
+create policy "Admin update access" on app_announcement
+  for update using (is_current_user_admin()) with check (is_current_user_admin());
+
+grant select, update on app_announcement to authenticated;
+
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);
 create index if not exists appointments_staff_id_idx on appointments (staff_id);
