@@ -89,6 +89,20 @@ a:hover {
   background: #f1f3f5;
 }
 
+.customer-name-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: #2563eb;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.customer-name-link:hover {
+  color: #1d4ed8;
+}
+
 .page {
   max-width: 960px;
   margin: 0 auto;

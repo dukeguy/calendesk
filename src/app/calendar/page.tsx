@@ -375,6 +375,20 @@ function CalendarPageInner() {
   // "missing": the old full-list query was silently capped at 1,000 rows).
   const [customerSearchResults, setCustomerSearchResults] = useState<Customer[]>([]);
   const [customerSearchLoading, setCustomerSearchLoading] = useState(false);
+
+  // The customer's upcoming-appointments popup — opened by clicking their
+  // name in the appointment form.
+  const [customerHistoryOpen, setCustomerHistoryOpen] = useState(false);
+  const [customerHistoryLoading, setCustomerHistoryLoading] = useState(false);
+  const [customerHistoryError, setCustomerHistoryError] = useState<string | null>(null);
+  const [customerHistoryAppointments, setCustomerHistoryAppointments] = useState<
+    {
+      id: string;
+      start_time: string;
+      staffName: string | null;
+      serviceNames: string[];
+    }[]
+  >([]);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
@@ -502,6 +516,57 @@ function CalendarPageInner() {
       return;
     }
     setBlockedTimes((data ?? []) as BlockedTime[]);
+  }
+
+  // Opens the "next 5 appointments" popup for whichever customer is
+  // currently selected in the appointment form — excludes the appointment
+  // being edited (if any), so it shows what else is coming up for them.
+  async function openCustomerHistory() {
+    if (!customerId) return;
+    setCustomerHistoryOpen(true);
+    setCustomerHistoryLoading(true);
+    setCustomerHistoryError(null);
+
+    const { data, error } = await supabase
+      .from("appointments")
+      .select(
+        "id, start_time, staff:staff_id(full_name), appointment_services(position, services:service_id(name))"
+      )
+      .eq("customer_id", customerId)
+      .gte("start_time", new Date().toISOString())
+      .order("start_time", { ascending: true })
+      .limit(editingId ? 6 : 5);
+    setCustomerHistoryLoading(false);
+
+    if (error) {
+      setCustomerHistoryError(error.message);
+      return;
+    }
+
+    type HistoryRow = {
+      id: string;
+      start_time: string;
+      staff: { full_name: string } | null;
+      appointment_services: {
+        position: number | null;
+        services: { name: string } | null;
+      }[];
+    };
+
+    const rows = ((data ?? []) as unknown as HistoryRow[])
+      .filter((row) => row.id !== editingId)
+      .slice(0, 5)
+      .map((row) => ({
+        id: row.id,
+        start_time: row.start_time,
+        staffName: row.staff?.full_name ?? null,
+        serviceNames: [...(row.appointment_services ?? [])]
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+          .map((link) => link.services?.name)
+          .filter((name): name is string => !!name),
+      }));
+
+    setCustomerHistoryAppointments(rows);
   }
 
   // Blocked times are kept separate from `events` (appointments only) and
@@ -1414,7 +1479,14 @@ function CalendarPageInner() {
           {customerId && selectedCustomerName ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ flex: 1 }}>
-                {selectedCustomerName}
+                <button
+                  type="button"
+                  className="customer-name-link"
+                  onClick={openCustomerHistory}
+                  title="See this customer's upcoming appointments"
+                >
+                  {selectedCustomerName}
+                </button>
                 {selectedCustomerPhone && (
                   <span style={{ color: "#888", marginLeft: 6 }}>· {selectedCustomerPhone}</span>
                 )}
@@ -1854,6 +1926,45 @@ function CalendarPageInner() {
                 Cancel
               </button>
             </div>
+          </Modal>
+        )}
+
+        {customerHistoryOpen && (
+          <Modal
+            title={`Upcoming for ${selectedCustomerName}`}
+            onClose={() => setCustomerHistoryOpen(false)}
+          >
+            {customerHistoryLoading ? (
+              <p>Loading…</p>
+            ) : customerHistoryError ? (
+              <p className="error-text">{customerHistoryError}</p>
+            ) : customerHistoryAppointments.length === 0 ? (
+              <p style={{ color: "#888" }}>No other upcoming appointments.</p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {customerHistoryAppointments.map((appt) => (
+                  <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
+                    <div style={{ fontWeight: 600 }}>
+                      {new Date(appt.start_time).toLocaleDateString("en-GB", {
+                        weekday: "short",
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })}{" "}
+                      at{" "}
+                      {new Date(appt.start_time).toLocaleTimeString("en-GB", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                    <div style={{ color: "#666", fontSize: 13 }}>
+                      {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                      {appt.staffName && ` · with ${appt.staffName}`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Modal>
         )}
 
