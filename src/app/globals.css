@@ -564,6 +564,12 @@ button.primary:disabled {
   background: #fff;
   user-select: none;
   -webkit-user-select: none;
+  /* Rows that are sliding out of the dragged row's way animate into their
+     new spot instead of snapping there (see useDragReorder's FLIP step).
+     The row actually being dragged overrides this to "none" below so IT
+     tracks the pointer with zero lag. */
+  transition: transform 180ms ease, box-shadow 180ms ease;
+  will-change: transform;
 }
 
 .service-drag-row:last-child {
@@ -571,7 +577,12 @@ button.primary:disabled {
 }
 
 .service-drag-row.dragging {
-  opacity: 0.4;
+  position: relative;
+  z-index: 5;
+  transition: none;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  cursor: grabbing;
 }
 
 .drag-handle {
@@ -586,16 +597,30 @@ button.primary:disabled {
   user-select: none;
 }
 
+.dragging .drag-handle {
+  cursor: grabbing;
+}
+
 /* Staff page's table rows, drag-to-reorder — same idea as
    .service-drag-row but for a <tr> rather than a flex <div>. */
 .staff-drag-row {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+  will-change: transform;
 }
 
 .staff-drag-row.dragging {
-  opacity: 0.4;
+  position: relative;
+  z-index: 5;
+  transition: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  cursor: grabbing;
+}
+
+.staff-drag-row.dragging td {
+  background: #fff;
 }
 
 .service-group-header {

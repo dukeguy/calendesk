@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, PointerEvent as ReactPointerEvent } from "react";
 
 /**
  * Drag-to-reorder for a list, driven by Pointer Events instead of the
@@ -13,11 +13,16 @@ import { useRef, useState, PointerEvent as ReactPointerEvent } from "react";
  * Usage: call `onHandlePointerDown(e, item.id)` from a dedicated drag-handle
  * element's `onPointerDown` (not the whole row, so touch-scrolling the rest
  * of the page still works), give every row element to `setRowRef(item.id,
- * el)` via its `ref` prop (needed to measure where the pointer is relative
- * to other rows), and render from `previewOrder ?? items` so the list
- * visually reorders live as the pointer moves. `onReorder` is called once,
- * with the final order, when the pointer is released — the caller persists
- * it (and should otherwise leave `items` as the source of truth).
+ * el)` via its `ref` prop, and render from `previewOrder ?? items` so the
+ * list visually reorders live as the pointer moves. Add a `dragging`-style
+ * class when `draggingId === item.id` (see globals.css's
+ * .service-drag-row/.staff-drag-row rules) — that CSS supplies the "picked
+ * up" look (shadow, lighter background, no transition-lag) and a baseline
+ * `transition: transform` that this hook relies on to make every other row
+ * slide smoothly into its new slot instead of snapping there. `onReorder` is
+ * called once, with the final order, when the pointer is released — the
+ * caller persists it (and should otherwise leave `items` as the source of
+ * truth).
  *
  * `groupKey`, if given, keeps a dragged item within the group of items that
  * share its key (e.g. services may only reorder within their own category)
@@ -32,10 +37,66 @@ export function useDragReorder<T extends { id: string }>(
   const [previewOrder, setPreviewOrder] = useState<T[] | null>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
 
+  // Bookkeeping for the live drag visuals below — kept in refs so updating
+  // it doesn't itself trigger a re-render; only reordering the list does.
+  const prevRectsRef = useRef<Map<string, DOMRect> | null>(null);
+  const draggedIdRef = useRef<string | null>(null);
+  const grabOffsetRef = useRef(0); // pointer's distance from the row's top edge, at grab time
+  const lastPointerYRef = useRef(0);
+
   function setRowRef(id: string, el: HTMLElement | null) {
     if (el) rowRefs.current.set(id, el);
     else rowRefs.current.delete(id);
   }
+
+  function snapshotRects(): Map<string, DOMRect> {
+    const map = new Map<string, DOMRect>();
+    rowRefs.current.forEach((el, id) => map.set(id, el.getBoundingClientRect()));
+    return map;
+  }
+
+  // Keeps the dragged row's on-screen position glued to the pointer, by
+  // offsetting it from wherever it currently sits in the normal document
+  // flow (which shifts every time the list reorders).
+  function repositionDraggedRow(id: string, pointerY: number) {
+    const el = rowRefs.current.get(id);
+    if (!el) return;
+    el.style.transform = ""; // clear first so the rect below is its natural flow position
+    const rect = el.getBoundingClientRect();
+    const dy = pointerY - grabOffsetRef.current - rect.top;
+    el.style.transform = `translateY(${dy}px)`;
+  }
+
+  // Runs right after a reorder-triggered re-render lands in the DOM: makes
+  // every row other than the dragged one slide from where it WAS to where
+  // it now is (the "FLIP" technique — invert the jump with a transform,
+  // then clear it so the row's own CSS transition animates it back to
+  // rest), and re-settles the dragged row under the pointer now that its
+  // natural flow position has shifted too.
+  useLayoutEffect(() => {
+    const draggedId = draggedIdRef.current;
+    if (!draggedId) return;
+
+    const prevRects = prevRectsRef.current;
+    if (prevRects) {
+      rowRefs.current.forEach((el, id) => {
+        if (id === draggedId) return;
+        const before = prevRects.get(id);
+        if (!before) return;
+        const after = el.getBoundingClientRect();
+        const dy = before.top - after.top;
+        if (Math.abs(dy) > 0.5) {
+          el.style.transform = `translateY(${dy}px)`;
+          el.getBoundingClientRect(); // force the browser to register that starting position
+          requestAnimationFrame(() => {
+            el.style.transform = "";
+          });
+        }
+      });
+    }
+
+    repositionDraggedRow(draggedId, lastPointerYRef.current);
+  }, [previewOrder]);
 
   function onHandlePointerDown(e: ReactPointerEvent<HTMLElement>, id: string) {
     // Only the primary mouse button (touch/pen have no concept of this and
@@ -51,19 +112,41 @@ export function useDragReorder<T extends { id: string }>(
       // still works via the listeners below, just without it.
     }
 
+    const rowEl = rowRefs.current.get(id);
+    grabOffsetRef.current = rowEl ? e.clientY - rowEl.getBoundingClientRect().top : 0;
+    lastPointerYRef.current = e.clientY;
+    draggedIdRef.current = id;
+
     let working = items;
     setDraggingId(id);
     setPreviewOrder(working);
 
     function handleMove(ev: PointerEvent) {
-      working = computeNewOrder(working, id, ev.clientY, rowRefs.current, groupKey);
-      setPreviewOrder(working);
+      lastPointerYRef.current = ev.clientY;
+      repositionDraggedRow(id, ev.clientY);
+
+      const next = computeNewOrder(working, id, ev.clientY, rowRefs.current, groupKey);
+      if (next !== working) {
+        prevRectsRef.current = snapshotRects();
+        working = next;
+        setPreviewOrder(working);
+      }
     }
 
     function handleUp() {
       handle.removeEventListener("pointermove", handleMove);
       handle.removeEventListener("pointerup", handleUp);
       handle.removeEventListener("pointercancel", handleUp);
+
+      // Clear any transform left over from mid-flight dragging/animation —
+      // the next render (previewOrder -> null) puts every row back to a
+      // plain, un-transformed state anyway, this just avoids a one-frame
+      // flash of a stale offset before that happens.
+      rowRefs.current.forEach((el) => {
+        el.style.transform = "";
+      });
+      draggedIdRef.current = null;
+      prevRectsRef.current = null;
       setDraggingId(null);
       setPreviewOrder(null);
 
