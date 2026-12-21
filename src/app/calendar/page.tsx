@@ -345,6 +345,22 @@ function CalendarPageInner() {
     setCurrentDate(new Date(y, m - 1, d));
   }
 
+  // The 📅 button opens this hidden date input's native picker, rather than
+  // showing the input itself — the date is already shown once, in the view
+  // title right beside it, so there's no need to show it a second time here.
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  function openDatePicker() {
+    const el = dateInputRef.current;
+    if (!el) return;
+    const withPicker = el as HTMLInputElement & { showPicker?: () => void };
+    if (typeof withPicker.showPicker === "function") {
+      withPicker.showPicker();
+    } else {
+      el.click();
+    }
+  }
+
   function viewTitle(): string {
     if (viewMode === "month") {
       return currentDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
@@ -2016,12 +2032,33 @@ function CalendarPageInner() {
             <button type="button" onClick={() => shiftCurrentDate(1)} title="Next">
               ›
             </button>
+            <button
+              type="button"
+              onClick={openDatePicker}
+              title="Jump to a date"
+              aria-label="Jump to a date"
+            >
+              📅
+            </button>
+            {/* The native date input itself stays invisible — only its calendar
+               icon button above is shown, so the date isn't shown here as well
+               as in the title just after it. openDatePicker() opens its picker. */}
             <input
+              ref={dateInputRef}
               type="date"
               value={toLocalDateValue(currentDate)}
               onChange={(e) => goToDate(e.target.value)}
-              title="Jump to a date"
-              style={{ width: "auto" }}
+              tabIndex={-1}
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                width: 0,
+                height: 0,
+                padding: 0,
+                border: "none",
+                opacity: 0,
+                pointerEvents: "none",
+              }}
             />
             <span style={{ fontWeight: 600, marginLeft: 8 }}>{viewTitle()}</span>
           </div>
