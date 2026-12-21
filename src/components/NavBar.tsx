@@ -34,8 +34,7 @@ export default function NavBar() {
       <div className="navbar-brand-row">
         <Link href="/calendar" className="navbar-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" width={24} height={24} />
-          <span>CalenDesk</span>
+          <img src="/logo.svg" alt="CalenDesk" title="CalenDesk" width={24} height={24} />
         </Link>
         <button
           type="button"
