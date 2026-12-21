@@ -463,6 +463,11 @@ function CalendarPageInner() {
   >([]);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [serviceSearch, setServiceSearch] = useState("");
+  // Only show the suggestions/search-results dropdown while the services
+  // field actually has focus — not as soon as the form opens. The blur is
+  // delayed slightly so a click on a result (which blurs the input first)
+  // still registers before the list disappears.
+  const [serviceFieldFocused, setServiceFieldFocused] = useState(false);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
@@ -1799,8 +1804,10 @@ function CalendarPageInner() {
               placeholder="Search services to add…"
               value={serviceSearch}
               onChange={(e) => setServiceSearch(e.target.value)}
+              onFocus={() => setServiceFieldFocused(true)}
+              onBlur={() => setTimeout(() => setServiceFieldFocused(false), 150)}
             />
-            {availableToAdd.length > 0 && (
+            {serviceFieldFocused && availableToAdd.length > 0 && (
               <div className="service-search-results">
                 {suggestedServices && availableToAdd.length > suggestedServices.length && (
                   <p className="search-hint" style={{ margin: "0 0 4px" }}>
