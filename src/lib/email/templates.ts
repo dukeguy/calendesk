@@ -7,6 +7,7 @@
 const BUSINESS_NAME = "Perfectly Polished Nails";
 const BUSINESS_PHONE = "01977 702 827";
 const BUSINESS_EMAIL = "admin@perfectlypolishednails.uk";
+const BUSINESS_MESSENGER_URL = "http://m.me/perfectlypolishedfeatherstone";
 const ACCENT_COLOR = "#b5739e";
 
 export type AppointmentEmailDetails = {
@@ -83,6 +84,8 @@ function layout(title: string, bodyHtml: string): string {
               <td style="padding: 20px 28px; border-top: 1px solid #eeeeee; font-size: 13px; color: #888888;">
                 ${escapeHtml(BUSINESS_NAME)} &middot; ${escapeHtml(BUSINESS_PHONE)} &middot;
                 <a href="mailto:${BUSINESS_EMAIL}" style="color:#888888;">${escapeHtml(BUSINESS_EMAIL)}</a>
+                &middot;
+                <a href="${BUSINESS_MESSENGER_URL}" style="color:#888888;">Message us on Facebook</a>
               </td>
             </tr>
           </table>
@@ -91,6 +94,15 @@ function layout(title: string, bodyHtml: string): string {
     </table>
   </body>
 </html>`.trim();
+}
+
+/** "call us on {phone} or message us on Facebook" — the shared phrasing
+ * used everywhere the body text points the customer at a way to reach the
+ * business (not just the footer, which is more easily missed). */
+function contactPhrase(): string {
+  return `call us on ${escapeHtml(
+    BUSINESS_PHONE
+  )} or <a href="${BUSINESS_MESSENGER_URL}" style="color:${ACCENT_COLOR};">message us on Facebook</a>`;
 }
 
 function detailsTable(rows: [string, string][]): string {
@@ -121,9 +133,7 @@ export function confirmationEmail(d: AppointmentEmailDetails): { subject: string
     `<p>Hi ${escapeHtml(d.customerName)},</p>
      <p>This confirms your appointment at ${escapeHtml(BUSINESS_NAME)}.</p>
      ${detailsTable(rows)}
-     <p>If you need to change or cancel this appointment, just give us a call on ${escapeHtml(
-       BUSINESS_PHONE
-     )}.</p>
+     <p>If you need to change or cancel this appointment, just ${contactPhrase()}.</p>
      <p>See you soon!</p>`
   );
   return { subject: `Appointment confirmed — ${formatDateTime(d.startTime)}`, html };
@@ -141,7 +151,7 @@ export function cancelledEmail(d: AppointmentEmailDetails): { subject: string; h
     `<p>Hi ${escapeHtml(d.customerName)},</p>
      <p>Your appointment at ${escapeHtml(BUSINESS_NAME)} has been cancelled.</p>
      ${detailsTable(rows)}
-     <p>If this wasn't expected, or you'd like to rebook, call us on ${escapeHtml(BUSINESS_PHONE)}.</p>`
+     <p>If this wasn't expected, or you'd like to rebook, ${contactPhrase()}.</p>`
   );
   return { subject: "Your appointment has been cancelled", html };
 }
@@ -157,7 +167,7 @@ export function movedEmail(d: AppointmentEmailDetails): { subject: string; html:
     `<p>Hi ${escapeHtml(d.customerName)},</p>
      <p>Your appointment at ${escapeHtml(BUSINESS_NAME)} has been moved to a new time.</p>
      ${detailsTable(rows)}
-     <p>If this new time doesn't work, call us on ${escapeHtml(BUSINESS_PHONE)} and we'll sort out
+     <p>If this new time doesn't work, ${contactPhrase()} and we'll sort out
      something else.</p>`
   );
   return { subject: `Appointment rescheduled — now ${formatDateTime(d.startTime)}`, html };
@@ -175,7 +185,7 @@ export function reminderEmail(d: AppointmentEmailDetails): { subject: string; ht
     `<p>Hi ${escapeHtml(d.customerName)},</p>
      <p>Just a reminder that you have an appointment with us tomorrow.</p>
      ${detailsTable(rows)}
-     <p>Need to change anything? Call us on ${escapeHtml(BUSINESS_PHONE)}.</p>`
+     <p>Need to change anything? Just ${contactPhrase()}.</p>`
   );
   return { subject: `Reminder: your appointment tomorrow at ${formatTime(d.startTime)}`, html };
 }
@@ -187,7 +197,7 @@ export function thankYouEmail(d: AppointmentEmailDetails): { subject: string; ht
      <p>Thanks so much for coming in to see us${
        d.staffName ? ` and letting ${escapeHtml(d.staffName)} take care of you` : ""
      } today. We hope you love your ${escapeHtml(serviceList(d.serviceNames))}!</p>
-     <p>We'd love to see you again — call us on ${escapeHtml(BUSINESS_PHONE)} any time you'd like to
+     <p>We'd love to see you again — ${contactPhrase()} any time you'd like to
      book your next visit.</p>`
   );
   return { subject: "Thank you for visiting us!", html };
