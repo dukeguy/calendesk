@@ -197,27 +197,27 @@ function AnnouncementPanel() {
 const EMAIL_TOGGLE_FIELDS: { key: keyof EmailSettings; label: string; hint: string }[] = [
   {
     key: "send_confirmation",
-    label: "Send booking confirmation emails?",
+    label: "Booking confirmation",
     hint: "Sent automatically the moment an appointment is created.",
   },
   {
     key: "send_cancelled",
-    label: "Send cancellation emails?",
+    label: "Cancellation",
     hint: "Staff are still asked each time before one goes out — this just controls whether that question ever comes up.",
   },
   {
     key: "send_moved",
-    label: "Send reschedule (\"moved\") emails?",
+    label: "Reschedule (\"moved\")",
     hint: "Covers dragging, resizing or editing an appointment's time. Staff are still asked each time before one goes out.",
   },
   {
     key: "send_reminder",
-    label: "Send 24-hour reminder emails?",
+    label: "24-hour reminder",
     hint: "Sent automatically, once a day, for appointments coming up.",
   },
   {
     key: "send_thank_you",
-    label: "Send post-visit thank-you emails?",
+    label: "Post-visit thank-you",
     hint: "Sent automatically, once a day, after an appointment has finished.",
   },
 ];
@@ -294,22 +294,31 @@ function EmailSettingsPanel() {
         <p>Loading…</p>
       ) : (
         <>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {EMAIL_TOGGLE_FIELDS.map((f) => (
-              <label key={f.key} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings[f.key])}
-                  onChange={() => toggle(f.key)}
-                  style={{ marginTop: 3 }}
-                />
-                <span>
-                  {f.label}
-                  <br />
-                  <span style={{ color: "#888", fontSize: 13 }}>{f.hint}</span>
-                </span>
-              </label>
-            ))}
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 70 }}>Send?</th>
+                  <th>Email</th>
+                  <th>What it covers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {EMAIL_TOGGLE_FIELDS.map((f) => (
+                  <tr key={f.key}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings[f.key])}
+                        onChange={() => toggle(f.key)}
+                      />
+                    </td>
+                    <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{f.label}</td>
+                    <td style={{ color: "#888", fontSize: 13 }}>{f.hint}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
 
           {error && <p className="error-text">{error}</p>}
