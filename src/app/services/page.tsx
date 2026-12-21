@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, FormEvent, DragEvent, ReactNode } from "react";
+import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Service } from "@/lib/supabaseClient";
 import { CATEGORIES, groupByCategory } from "@/lib/categories";
 import CategoryBadge from "@/components/CategoryBadge";
+import { useDragReorder } from "@/lib/useDragReorder";
 
 function Modal({
   title,
@@ -42,7 +43,6 @@ function ServicesPageInner() {
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
   async function load() {
@@ -146,43 +146,18 @@ function ServicesPageInner() {
     else load();
   }
 
-  function handleDragStart(e: DragEvent, id: string) {
-    // Explicitly set drag data — without this, some browsers don't treat
-    // the gesture as a proper element drag and fall back to things like
-    // native text-selection dragging, which is what was causing the page
-    // to jump around while reordering.
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", id);
-    setDraggedId(id);
-  }
+  // Services can only be reordered within their own category — a drag
+  // can't carry one into a different category's group (see useDragReorder's
+  // groupKey).
+  async function handleReorder(newOrder: Service[], draggedId: string) {
+    const dragged = newOrder.find((s) => s.id === draggedId);
+    if (!dragged) return;
 
-  async function handleDrop(targetId: string) {
-    const sourceId = draggedId;
-    setDraggedId(null);
-    if (!sourceId || sourceId === targetId) return;
-
-    const dragged = services.find((s) => s.id === sourceId);
-    const target = services.find((s) => s.id === targetId);
-    if (!dragged || !target) return;
-
-    // Services can only be reordered within their own category.
-    if ((dragged.category ?? null) !== (target.category ?? null)) return;
-
-    const group = services
-      .filter((s) => (s.category ?? null) === (dragged.category ?? null))
-      .sort((a, b) => a.position - b.position);
-
-    const fromIndex = group.findIndex((s) => s.id === sourceId);
-    const toIndex = group.findIndex((s) => s.id === targetId);
-    if (fromIndex === -1 || toIndex === -1) return;
-
-    const reordered = [...group];
-    const [moved] = reordered.splice(fromIndex, 1);
-    reordered.splice(toIndex, 0, moved);
+    const group = newOrder.filter((s) => (s.category ?? null) === (dragged.category ?? null));
 
     setError(null);
     const results = await Promise.all(
-      reordered.map((s, index) => supabase.from("services").update({ position: index }).eq("id", s.id))
+      group.map((s, index) => supabase.from("services").update({ position: index }).eq("id", s.id))
     );
     const failed = results.find((r) => r.error);
     if (failed?.error) {
@@ -193,24 +168,26 @@ function ServicesPageInner() {
     load();
   }
 
+  const groupedCanonical = groupByCategory(services);
+  const flatOrdered = groupedCanonical.flatMap((g) => g.items);
+
+  const { draggingId, previewOrder, onHandlePointerDown, setRowRef } = useDragReorder(
+    flatOrdered,
+    handleReorder,
+    (s) => s.category ?? ""
+  );
+
   const searchTerm = search.trim().toLowerCase();
-  const filteredServices = searchTerm
-    ? services.filter((s) => s.name.toLowerCase().includes(searchTerm))
-    : services;
-  const grouped = groupByCategory(filteredServices);
   const isFiltering = searchTerm.length > 0;
+
+  const grouped = isFiltering
+    ? groupByCategory(services.filter((s) => s.name.toLowerCase().includes(searchTerm)))
+    : groupByCategory((previewOrder ?? flatOrdered).map((s, i) => ({ ...s, position: i })));
 
   return (
     <>
       <NavBar />
-      <div
-        className="page"
-        // Safety net: without this, dropping slightly outside a row's exact
-        // bounds falls through to the browser's default drag-and-drop
-        // handling, which can scroll/jump the page around.
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => e.preventDefault()}
-      >
+      <div className="page">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div className="field" style={{ flex: "1 1 220px", maxWidth: 320, marginBottom: 0 }}>
             <input
@@ -303,18 +280,15 @@ function ServicesPageInner() {
                 {group.items.map((s) => (
                   <div
                     key={s.id}
-                    className={`service-drag-row${draggedId === s.id ? " dragging" : ""}`}
-                    draggable={!isFiltering}
-                    onDragStart={(e) => handleDragStart(e, s.id)}
-                    onDragEnd={() => setDraggedId(null)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleDrop(s.id);
-                    }}
+                    ref={(el) => setRowRef(s.id, el)}
+                    className={`service-drag-row${draggingId === s.id ? " dragging" : ""}`}
                   >
                     {!isFiltering && (
-                      <span className="drag-handle" title="Drag to reorder">
+                      <span
+                        className="drag-handle"
+                        title="Drag to reorder"
+                        onPointerDown={(e) => onHandlePointerDown(e, s.id)}
+                      >
                         ⠿
                       </span>
                     )}

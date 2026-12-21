@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, FormEvent, DragEvent, TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, FormEvent, TouchEvent } from "react";
+import { useDragReorder } from "@/lib/useDragReorder";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -438,7 +439,6 @@ function CalendarPageInner() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [draggedServiceId, setDraggedServiceId] = useState<string | null>(null);
 
   // Repeat options — only used when creating a NEW appointment. An existing
   // appointment's recurrence is fixed once it's created; editingRecurrence*
@@ -919,28 +919,10 @@ function CalendarPageInner() {
     recomputeEnd(next, start);
   }
 
-  // Setting explicit drag data keeps the browser treating this as a proper
-  // element drag — without it some browsers fall back to things like native
-  // text-selection dragging, which can make the page jump/scroll around.
-  function handleServiceDragStart(e: DragEvent, id: string) {
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", id);
-    setDraggedServiceId(id);
-  }
-
   // Free drag-to-reorder of this booking's own services — order is specific
   // to this appointment and not tied to category or the Services page order.
-  function handleServiceDrop(targetId: string) {
-    const sourceId = draggedServiceId;
-    setDraggedServiceId(null);
-    if (!sourceId || sourceId === targetId) return;
-    const fromIndex = serviceIds.indexOf(sourceId);
-    const toIndex = serviceIds.indexOf(targetId);
-    if (fromIndex === -1 || toIndex === -1) return;
-    const next = [...serviceIds];
-    const [moved] = next.splice(fromIndex, 1);
-    next.splice(toIndex, 0, moved);
-    setServiceIds(next);
+  function handleServicesReorder(newOrder: Service[]) {
+    setServiceIds(newOrder.map((s) => s.id));
   }
 
   function handleStartChange(newStart: string) {
@@ -1505,6 +1487,14 @@ function CalendarPageInner() {
     .map((id) => services.find((s) => s.id === id))
     .filter((s): s is Service => Boolean(s));
 
+  const {
+    draggingId: draggingServiceId,
+    previewOrder: previewServiceOrder,
+    onHandlePointerDown: onServiceHandlePointerDown,
+    setRowRef: setServiceRowRef,
+  } = useDragReorder(selectedServiceObjects, handleServicesReorder);
+  const displaySelectedServices = previewServiceOrder ?? selectedServiceObjects;
+
   const appointmentForm = (
     <form onSubmit={handleSave}>
       <div className="form-grid-2">
@@ -1598,24 +1588,22 @@ function CalendarPageInner() {
 
           {selectedServiceObjects.length > 0 && (
             <div className="service-drag-list" style={{ border: "1px solid #ddd", borderRadius: 6 }}>
-              {selectedServiceObjects.map((svc) => {
+              {displaySelectedServices.map((svc) => {
                 const index = serviceIds.indexOf(svc.id);
                 return (
                   <div
                     key={svc.id}
+                    ref={(el) => setServiceRowRef(svc.id, el)}
                     className={
-                      "service-drag-row" + (draggedServiceId === svc.id ? " dragging" : "")
+                      "service-drag-row" + (draggingServiceId === svc.id ? " dragging" : "")
                     }
-                    draggable
-                    onDragStart={(e) => handleServiceDragStart(e, svc.id)}
-                    onDragEnd={() => setDraggedServiceId(null)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleServiceDrop(svc.id);
-                    }}
                   >
-                    <span className="drag-handle">⠿</span>
+                    <span
+                      className="drag-handle"
+                      onPointerDown={(e) => onServiceHandlePointerDown(e, svc.id)}
+                    >
+                      ⠿
+                    </span>
                     <span
                       className="service-color-dot"
                       style={{ background: getCategoryColor(svc.category) }}

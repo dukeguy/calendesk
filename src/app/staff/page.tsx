@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, FormEvent, DragEvent, ReactNode } from "react";
+import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, Staff, StaffRole } from "@/lib/supabaseClient";
+import { useDragReorder } from "@/lib/useDragReorder";
 
 function Modal({
   title,
@@ -43,7 +44,6 @@ function StaffPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [editingUserIdFor, setEditingUserIdFor] = useState<string | null>(null);
   const [userIdDraft, setUserIdDraft] = useState("");
-  const [draggedId, setDraggedId] = useState<string | null>(null);
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -132,33 +132,12 @@ function StaffPageInner() {
     else load();
   }
 
-  function handleDragStart(e: DragEvent, id: string) {
-    // Explicitly set drag data — without this, some browsers don't treat
-    // the gesture as a proper element drag and fall back to things like
-    // native text-selection dragging, which makes the page jump around.
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", id);
-    setDraggedId(id);
-  }
-
   // This order is also what the Calendar reads: Day view's columns left to
   // right, Week view's rows top to bottom (see loadReferenceData there).
-  async function handleDrop(targetId: string) {
-    const sourceId = draggedId;
-    setDraggedId(null);
-    if (!sourceId || sourceId === targetId) return;
-
-    const fromIndex = staff.findIndex((s) => s.id === sourceId);
-    const toIndex = staff.findIndex((s) => s.id === targetId);
-    if (fromIndex === -1 || toIndex === -1) return;
-
-    const reordered = [...staff];
-    const [moved] = reordered.splice(fromIndex, 1);
-    reordered.splice(toIndex, 0, moved);
-
+  async function handleReorder(newOrder: Staff[]) {
     setError(null);
     const results = await Promise.all(
-      reordered.map((s, index) => supabase.from("staff").update({ position: index }).eq("id", s.id))
+      newOrder.map((s, index) => supabase.from("staff").update({ position: index }).eq("id", s.id))
     );
     const failed = results.find((r) => r.error);
     if (failed?.error) {
@@ -208,17 +187,13 @@ function StaffPageInner() {
     load();
   }
 
+  const { draggingId, previewOrder, onHandlePointerDown, setRowRef } = useDragReorder(staff, handleReorder);
+  const displayStaff = previewOrder ?? staff;
+
   return (
     <>
       <NavBar />
-      <div
-        className="page"
-        // Safety net: without this, dropping slightly outside a row's exact
-        // bounds falls through to the browser's default drag-and-drop
-        // handling, which can scroll/jump the page around.
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => e.preventDefault()}
-      >
+      <div className="page">
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
           <button className="primary" onClick={openAddForm}>
             Add staff member
@@ -308,21 +283,18 @@ function StaffPageInner() {
                 </tr>
               </thead>
               <tbody>
-                {staff.map((s) => (
+                {displayStaff.map((s) => (
                   <tr
                     key={s.id}
-                    className={draggedId === s.id ? "staff-drag-row dragging" : "staff-drag-row"}
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, s.id)}
-                    onDragEnd={() => setDraggedId(null)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleDrop(s.id);
-                    }}
+                    ref={(el) => setRowRef(s.id, el)}
+                    className={draggingId === s.id ? "staff-drag-row dragging" : "staff-drag-row"}
                   >
                     <td>
-                      <span className="drag-handle" title="Drag to reorder">
+                      <span
+                        className="drag-handle"
+                        title="Drag to reorder"
+                        onPointerDown={(e) => onHandlePointerDown(e, s.id)}
+                      >
                         ⠿
                       </span>
                     </td>
