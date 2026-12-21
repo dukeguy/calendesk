@@ -30,6 +30,19 @@ export async function GET(request: Request) {
   }
 
   const supabase = getServiceSupabase();
+
+  // Switched off on the Admin page — skip the whole run. Deliberately
+  // doesn't touch thank_you_sent_at, so switching this back on later still
+  // catches any appointment within the 14-day window above.
+  const settings = await supabase
+    .from("email_settings")
+    .select("send_thank_you")
+    .eq("id", 1)
+    .maybeSingle();
+  if (settings.data && settings.data.send_thank_you === false) {
+    return NextResponse.json({ ok: true, skipped: "thank-you emails disabled" });
+  }
+
   const now = new Date();
   const dueBy = new Date(now.getTime() - 2 * 60 * 60 * 1000);
   const earliestConsidered = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);

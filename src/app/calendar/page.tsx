@@ -21,6 +21,7 @@ import {
   WeeklyShift,
   ShiftOverride,
   BlockedTime,
+  EmailSettings,
   customerFullName,
 } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
@@ -249,6 +250,18 @@ function CalendarPageInner() {
   const [services, setServices] = useState<Service[]>([]);
   const [weeklyShifts, setWeeklyShifts] = useState<WeeklyShift[]>([]);
   const [overrides, setOverrides] = useState<ShiftOverride[]>([]);
+  // Which kinds of customer email are switched on — set on the Admin page.
+  // Defaults to everything on so the app behaves as before while this is
+  // still loading; loadReferenceData() replaces it with the real values.
+  const [emailSettings, setEmailSettings] = useState<EmailSettings>({
+    id: 1,
+    send_confirmation: true,
+    send_cancelled: true,
+    send_moved: true,
+    send_reminder: true,
+    send_thank_you: true,
+    updated_at: "",
+  });
   const [error, setError] = useState<string | null>(null);
   // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
   // confirm whichever of those two actions was just requested.
@@ -479,18 +492,20 @@ function CalendarPageInner() {
   const [blockEnd, setBlockEnd] = useState("");
 
   async function loadReferenceData() {
-    const [s, sv, w, o] = await Promise.all([
+    const [s, sv, w, o, es] = await Promise.all([
       // Order drives the Day view's columns (left to right) and the Week
       // view's rows (top to bottom) — set by dragging on the Staff page.
       supabase.from("staff").select("*").order("position"),
       supabase.from("services").select("*").order("position", { ascending: true }),
       supabase.from("staff_weekly_shifts").select("*"),
       supabase.from("staff_shift_overrides").select("*"),
+      supabase.from("email_settings").select("*").eq("id", 1).maybeSingle(),
     ]);
     setStaff(s.data ?? []);
     setServices(sv.data ?? []);
     setWeeklyShifts(w.data ?? []);
     setOverrides(o.data ?? []);
+    if (es.data) setEmailSettings(es.data as EmailSettings);
   }
 
   async function loadAppointments() {
@@ -1065,7 +1080,7 @@ function CalendarPageInner() {
       // booked, or reassigning staff, doesn't need a "rescheduled" email).
       const timeChanged =
         payload.start_time !== editingOriginalStart || payload.end_time !== editingOriginalEnd;
-      if (timeChanged && selectedCustomerEmail) {
+      if (timeChanged && selectedCustomerEmail && emailSettings.send_moved) {
         if (confirm(`Email ${selectedCustomerName || "the customer"} about this time change?`)) {
           sendAppointmentEmail({
             kind: "moved",
@@ -1153,7 +1168,7 @@ function CalendarPageInner() {
     // Booking confirmations go out automatically (no need to ask, unlike
     // cancelling/rescheduling) — just one email even for a repeating
     // series, covering the first occurrence and noting that it repeats.
-    if (selectedCustomerEmail) {
+    if (selectedCustomerEmail && emailSettings.send_confirmation) {
       const firstRow = appointmentRows[0];
       sendAppointmentEmail({
         kind: "confirmation",
@@ -1235,7 +1250,7 @@ function CalendarPageInner() {
       });
     }
 
-    if (cancelledDetails.customerEmail && cancelledDetails.startTime) {
+    if (cancelledDetails.customerEmail && cancelledDetails.startTime && emailSettings.send_cancelled) {
       if (confirm(`Email ${cancelledDetails.customerName} that this appointment was cancelled?`)) {
         sendAppointmentEmail({
           kind: "cancelled",
@@ -1270,7 +1285,14 @@ function CalendarPageInner() {
       staffName?: string;
       services?: { name: string }[];
     };
-    if (props.isBlocked || !props.customerEmail || !event.start || !event.end) return;
+    if (
+      props.isBlocked ||
+      !props.customerEmail ||
+      !event.start ||
+      !event.end ||
+      !emailSettings.send_moved
+    )
+      return;
 
     if (confirm(`Email ${props.customerName || "the customer"} about this time change?`)) {
       sendAppointmentEmail({

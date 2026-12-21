@@ -11,6 +11,7 @@ import {
   FeedbackCategory,
   FeedbackStatus,
   AnnouncementSeverity,
+  EmailSettings,
 } from "@/lib/supabaseClient";
 
 type ExportRow = {
@@ -184,6 +185,142 @@ function AnnouncementPanel() {
             onClick={handleSave}
             disabled={saving}
             style={{ marginTop: 8 }}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+const EMAIL_TOGGLE_FIELDS: { key: keyof EmailSettings; label: string; hint: string }[] = [
+  {
+    key: "send_confirmation",
+    label: "Send booking confirmation emails?",
+    hint: "Sent automatically the moment an appointment is created.",
+  },
+  {
+    key: "send_cancelled",
+    label: "Send cancellation emails?",
+    hint: "Staff are still asked each time before one goes out — this just controls whether that question ever comes up.",
+  },
+  {
+    key: "send_moved",
+    label: "Send reschedule (\"moved\") emails?",
+    hint: "Covers dragging, resizing or editing an appointment's time. Staff are still asked each time before one goes out.",
+  },
+  {
+    key: "send_reminder",
+    label: "Send 24-hour reminder emails?",
+    hint: "Sent automatically, once a day, for appointments coming up.",
+  },
+  {
+    key: "send_thank_you",
+    label: "Send post-visit thank-you emails?",
+    hint: "Sent automatically, once a day, after an appointment has finished.",
+  },
+];
+
+/** On/off switches for each kind of customer email — a single row (id = 1)
+ * kept up to date in place, same pattern as AnnouncementPanel above. Each
+ * switch is a hard stop: turned off, that email type never goes out,
+ * whether it would have been automatic (confirmation/reminder/thank-you)
+ * or asked-first (cancelled/moved) — see EMAIL_SETTINGS_FIELDS' hints. */
+function EmailSettingsPanel() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [settings, setSettings] = useState<EmailSettings | null>(null);
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("email_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (queryError) setError(queryError.message);
+    else if (data) setSettings(data as EmailSettings);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  function toggle(key: keyof EmailSettings) {
+    setSettings((prev) => (prev ? { ...prev, [key]: !prev[key] } : prev));
+  }
+
+  async function handleSave() {
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+
+    const { error: updateError } = await supabase
+      .from("email_settings")
+      .update({
+        send_confirmation: settings.send_confirmation,
+        send_cancelled: settings.send_cancelled,
+        send_moved: settings.send_moved,
+        send_reminder: settings.send_reminder,
+        send_thank_you: settings.send_thank_you,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+
+    setSaving(false);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setSaved(true);
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Customer emails</h2>
+      <p style={{ color: "#666", marginTop: -8 }}>
+        Turn any of these off to stop that kind of email going out altogether, across every
+        appointment.
+      </p>
+
+      {loading || !settings ? (
+        <p>Loading…</p>
+      ) : (
+        <>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {EMAIL_TOGGLE_FIELDS.map((f) => (
+              <label key={f.key} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings[f.key])}
+                  onChange={() => toggle(f.key)}
+                  style={{ marginTop: 3 }}
+                />
+                <span>
+                  {f.label}
+                  <br />
+                  <span style={{ color: "#888", fontSize: 13 }}>{f.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          {error && <p className="error-text">{error}</p>}
+          {saved && <p style={{ color: "#166534" }}>Saved.</p>}
+
+          <button
+            type="button"
+            className="primary"
+            onClick={handleSave}
+            disabled={saving}
+            style={{ marginTop: 12 }}
           >
             {saving ? "Saving…" : "Save"}
           </button>
@@ -463,6 +600,7 @@ function AdminExportPageInner() {
       <NavBar />
       <div className="page" style={{ maxWidth: 700 }}>
         <AnnouncementPanel />
+        <EmailSettingsPanel />
 
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Export appointments</h2>

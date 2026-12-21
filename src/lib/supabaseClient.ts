@@ -115,6 +115,22 @@ export type AppAnnouncement = {
   updated_at: string;
 };
 
+// Global on/off switches for each kind of customer email — set on the
+// Admin page. Always id = 1 (a singleton), same pattern as
+// AppAnnouncement. Checked before every send: client-side before the
+// confirmation email or the "email the customer?" prompts on
+// cancel/move, and server-side by the two cron routes before sending a
+// reminder or thank-you.
+export type EmailSettings = {
+  id: number;
+  send_confirmation: boolean;
+  send_cancelled: boolean;
+  send_moved: boolean;
+  send_reminder: boolean;
+  send_thank_you: boolean;
+  updated_at: string;
+};
+
 // A staff member's recurring weekly schedule — one row per weekday they
 // work. No row for a given day_of_week means they don't normally work it.
 // 0 = Sunday … 6 = Saturday.

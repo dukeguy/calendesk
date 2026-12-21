@@ -30,6 +30,20 @@ export async function GET(request: Request) {
   }
 
   const supabase = getServiceSupabase();
+
+  // Switched off on the Admin page — skip the whole run. Deliberately
+  // doesn't touch reminder_sent_at, so if this is switched back on later,
+  // any appointment still inside its 24-hour window at that point still
+  // gets a reminder.
+  const settings = await supabase
+    .from("email_settings")
+    .select("send_reminder")
+    .eq("id", 1)
+    .maybeSingle();
+  if (settings.data && settings.data.send_reminder === false) {
+    return NextResponse.json({ ok: true, skipped: "reminders disabled" });
+  }
+
   const now = new Date();
   const cutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
