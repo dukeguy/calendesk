@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, FormEvent, DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, FormEvent, DragEvent, TouchEvent } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -300,6 +300,35 @@ function CalendarPageInner() {
       else next.setDate(next.getDate() + direction);
       return next;
     });
+  }
+
+  // A left/right swipe over the calendar moves to the next/previous
+  // day/week/month (whichever the current view navigates by — the same
+  // step shiftCurrentDate already uses for the ‹ › buttons), instead of
+  // scrolling the view sideways. touchAction: "pan-y" on the calendar's
+  // container (further below) disables the browser's own horizontal-pan
+  // handling there, so this is the only thing a sideways drag does — a
+  // vertical scroll (reading the day's time slots, say) is untouched.
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const SWIPE_MIN_DISTANCE = 50;
+
+  function handleCalendarTouchStart(e: TouchEvent) {
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  }
+
+  function handleCalendarTouchEnd(e: TouchEvent) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+
+    const t = e.changedTouches[0];
+    const deltaX = t.clientX - start.x;
+    const deltaY = t.clientY - start.y;
+
+    if (Math.abs(deltaX) >= SWIPE_MIN_DISTANCE && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
+      shiftCurrentDate(deltaX < 0 ? 1 : -1);
+    }
   }
 
   function goToday() {
@@ -2046,12 +2075,19 @@ function CalendarPageInner() {
 
         <div
           className={isDayView ? "card calendar-day-card" : "card"}
-          style={isDayView ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : undefined}
+          style={{
+            touchAction: "pan-y",
+            ...(isDayView
+              ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
+              : undefined),
+          }}
+          onTouchStart={handleCalendarTouchStart}
+          onTouchEnd={handleCalendarTouchEnd}
         >
           {!prefsReady ? (
             <p>Loading…</p>
           ) : viewMode === "week" ? (
-            <div style={{ overflowX: "auto" }}>
+            <div style={{ overflowX: "auto", touchAction: "pan-y" }}>
               <table className="week-grid-table">
                 <thead>
                   <tr>
