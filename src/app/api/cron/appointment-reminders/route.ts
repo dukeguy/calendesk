@@ -17,12 +17,13 @@ type ReminderRow = {
   }[];
 };
 
-// Scheduled by vercel.json to run periodically (see that file for the
-// cadence). Sends a 24-hour-ahead reminder for every appointment that has
-// just come within 24 hours of its start time and hasn't had one yet —
-// whatever the actual cron cadence turns out to be (Vercel's free plan
-// only guarantees once a day), reminder_sent_at makes this safe to call as
-// often as you like without ever double-sending.
+// Scheduled by vercel.json to run once a day (Vercel's Hobby plan rejects
+// anything more frequent). Sends a reminder for every appointment that
+// falls within the next 24 hours and hasn't had one yet — so on any given
+// run, lead time ranges from just under 24h down to almost none, rather
+// than a precise "24 hours before" for each appointment. reminder_sent_at
+// guards against double-sending regardless, so this is also safe to run
+// more often if the plan is ever upgraded.
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });

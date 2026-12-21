@@ -17,11 +17,13 @@ type ThankYouRow = {
   }[];
 };
 
-// Scheduled by vercel.json. Sends a thank-you once an appointment finished
+// Scheduled by vercel.json to run once a day (Vercel's Hobby plan rejects
+// anything more frequent). Sends a thank-you once an appointment finished
 // at least 2 hours ago (so it lands after the customer's got home, not
-// mid-visit) and hasn't had one yet. The 14-day lower bound is just a
-// safety net so a gap in cron runs can never suddenly thank-you-email a
-// backlog of very old appointments.
+// mid-visit) and hasn't had one yet — in practice that means it goes out
+// sometime the same day or the day after the visit, not exactly 2 hours
+// later. The 14-day lower bound is just a safety net so a gap in cron runs
+// can never suddenly thank-you-email a backlog of very old appointments.
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
