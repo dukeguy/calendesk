@@ -345,7 +345,7 @@ function CustomersPageInner() {
         {formOpen && (
           <Modal title={editingId ? "Edit customer" : "Add customer"} onClose={closeForm}>
             <form onSubmit={handleSubmit}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="form-grid-2">
                 <div className="field">
                   <label>First name</label>
                   <input
@@ -462,50 +462,54 @@ function CustomersPageInner() {
             <p>{search ? "No customers match that search." : "No customers added yet."}</p>
           ) : (
             <>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Phone</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {customers.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <button
-                          type="button"
-                          className="customer-name-link"
-                          onClick={() => openHistory(c)}
-                          title="See this customer's appointment history"
-                        >
-                          {customerFullName(c)}
-                        </button>
-                      </td>
-                      <td>{c.email}</td>
-                      <td>{c.phone}</td>
-                      <td style={{ display: "flex", gap: 6 }}>
-                        <button type="button" onClick={() => openEditForm(c)}>
-                          Edit
-                        </button>
-                        {isAdmin && (
-                          <button type="button" onClick={() => handleDelete(c.id)}>
-                            Remove
-                          </button>
-                        )}
-                      </td>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Phone</th>
+                      <th></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {customers.map((c) => (
+                      <tr key={c.id}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <button
+                            type="button"
+                            className="customer-name-link"
+                            onClick={() => openHistory(c)}
+                            title="See this customer's appointment history"
+                          >
+                            {customerFullName(c)}
+                          </button>
+                        </td>
+                        <td>{c.email}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{c.phone}</td>
+                        <td style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
+                          <button type="button" onClick={() => openEditForm(c)}>
+                            Edit
+                          </button>
+                          {isAdmin && (
+                            <button type="button" onClick={() => handleDelete(c.id)}>
+                              Remove
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
                   marginTop: 12,
                   fontSize: 14,
                   color: "#666",

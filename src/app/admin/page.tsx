@@ -267,11 +267,11 @@ function FeedbackPanel() {
 
   return (
     <div className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <h2 style={{ marginTop: 0, marginBottom: 0 }}>
           Feedback{openCount > 0 && <span style={{ color: "#c0392b" }}> ({openCount} open)</span>}
         </h2>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {(["open", "fixed", "wont_fix", "all"] as FeedbackFilter[]).map((f) => (
             <button
               key={f}
@@ -307,7 +307,7 @@ function FeedbackPanel() {
                 opacity: f.status === "open" ? 1 : 0.65,
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   <span
                     style={{
@@ -330,7 +330,7 @@ function FeedbackPanel() {
                 </span>
               </div>
               <p style={{ margin: "8px 0", whiteSpace: "pre-wrap" }}>{f.message}</p>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {f.status !== "fixed" && (
                   <button type="button" onClick={() => setStatus(f.id, "fixed")}>
                     Mark fixed
@@ -477,7 +477,7 @@ function AdminExportPageInner() {
               handleExport();
             }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, maxWidth: 420 }}>
+            <div className="form-grid-2" style={{ maxWidth: 420 }}>
               <div className="field">
                 <label>From date</label>
                 <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />

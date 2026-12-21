@@ -20,17 +20,88 @@ a:hover {
 
 .navbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   padding: 12px 24px;
   background: #ffffff;
   border-bottom: 1px solid #e5e5e5;
+}
+
+.navbar-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.navbar-toggle {
+  display: none;
+  border: none;
+  background: none;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+  color: #1a1a1a;
 }
 
 .navbar-links {
   display: flex;
   gap: 20px;
   font-weight: 500;
+}
+
+.navbar-right {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* Below this width the links and the account/sign-out group collapse behind
+   a hamburger button (see NavBar.tsx) instead of squeezing into one row. */
+@media (max-width: 860px) {
+  .navbar-brand-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .navbar-toggle {
+    display: block;
+  }
+
+  .navbar-links,
+  .navbar-right {
+    display: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    margin-left: 0;
+  }
+
+  .navbar-links.open,
+  .navbar-right.open {
+    display: flex;
+  }
+
+  .navbar-right.open {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #eee;
+  }
+
+  .navbar-link {
+    padding: 10px 12px;
+  }
+
+  .navbar-welcome {
+    padding: 6px 12px;
+  }
+
+  .navbar-feedback-btn,
+  .navbar-signout {
+    text-align: left;
+  }
 }
 
 .navbar-link {
@@ -163,6 +234,31 @@ a:hover {
   max-width: 960px;
   margin: 0 auto;
   padding: 24px;
+}
+
+/* A 2-column form row (e.g. first/last name, start/end time) — stacks to one
+   column once there isn't room for two side by side. */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Wraps a wide data table so it scrolls horizontally on a narrow screen
+   instead of squeezing every column unreadably thin. */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: 16px;
+  }
+
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card {
@@ -327,8 +423,18 @@ button.primary:disabled {
 .modal-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 10px;
   margin-bottom: 14px;
+}
+
+.modal-header h3 {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.modal-close {
+  flex-shrink: 0;
 }
 
 .modal-close {

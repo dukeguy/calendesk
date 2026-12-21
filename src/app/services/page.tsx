@@ -211,8 +211,8 @@ function ServicesPageInner() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div className="field" style={{ flex: "1 1 220px", maxWidth: 320, marginBottom: 0 }}>
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -318,7 +318,7 @@ function ServicesPageInner() {
                         ⠿
                       </span>
                     )}
-                    <span style={{ flex: 1 }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
                       {s.name} — {s.duration_minutes} min
                       {s.price != null ? ` — £${s.price}` : ""}
                     </span>

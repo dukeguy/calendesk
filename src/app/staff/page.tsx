@@ -291,7 +291,8 @@ function StaffPageInner() {
           ) : staff.length === 0 ? (
             <p>No staff added yet.</p>
           ) : (
-            <table>
+            <div className="table-scroll">
+              <table>
               <thead>
                 <tr>
                   <th title="Drag rows to reorder — this is also the order staff appear in on the Calendar">
@@ -368,7 +369,8 @@ function StaffPageInner() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </div>
       </div>

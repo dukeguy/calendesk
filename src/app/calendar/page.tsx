@@ -1462,7 +1462,7 @@ function CalendarPageInner() {
 
   const appointmentForm = (
     <form onSubmit={handleSave}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div className="form-grid-2">
         <div className="field">
           <label>Staff</label>
           <select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
@@ -1690,10 +1690,8 @@ function CalendarPageInner() {
           </label>
           {repeatEnabled && (
             <div
+              className="form-grid-2"
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 12,
                 marginTop: 8,
                 padding: 10,
                 background: "#f7f7f7",
@@ -1846,7 +1844,7 @@ function CalendarPageInner() {
                   ))}
                 </select>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="form-grid-2">
                 <div className="field">
                   <label>Start</label>
                   <input

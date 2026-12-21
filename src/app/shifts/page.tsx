@@ -295,7 +295,7 @@ function ShiftsPageInner() {
             onClose={closeWeekForm}
           >
             <form onSubmit={saveWeekForm}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+              <div className="form-grid-2" style={{ marginBottom: 14 }}>
                 <div className="field">
                   <label>Rotation</label>
                   <select
@@ -325,6 +325,7 @@ function ShiftsPageInner() {
                 <div
                   style={{
                     display: "flex",
+                    flexWrap: "wrap",
                     gap: 6,
                     marginBottom: 10,
                     alignItems: "center",
@@ -361,6 +362,7 @@ function ShiftsPageInner() {
                   style={{
                     display: "flex",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 10,
                     padding: "6px 0",
                     borderBottom: i < 6 ? "1px solid #eee" : undefined,
@@ -421,7 +423,7 @@ function ShiftsPageInner() {
               </div>
               <div className="field">
                 <label>Type</label>
-                <div style={{ display: "flex", gap: 16 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
                   <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <input
                       type="radio"
@@ -440,7 +442,7 @@ function ShiftsPageInner() {
                   </label>
                 </div>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="form-grid-2">
                 <div className="field">
                   <label>From date</label>
                   <input
@@ -510,6 +512,7 @@ function ShiftsPageInner() {
         ) : staff.length === 0 ? (
           <p>No staff or admin users yet.</p>
         ) : (
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -563,6 +566,7 @@ function ShiftsPageInner() {
               })}
             </tbody>
           </table>
+          </div>
         )}
 
         <div
@@ -570,6 +574,8 @@ function ShiftsPageInner() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
             marginTop: 28,
           }}
         >
@@ -582,6 +588,7 @@ function ShiftsPageInner() {
         {overrides.length === 0 ? (
           <p style={{ color: "#888" }}>No one-off shifts added yet.</p>
         ) : (
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -616,6 +623,7 @@ function ShiftsPageInner() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </>
