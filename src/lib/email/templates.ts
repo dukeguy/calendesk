@@ -8,6 +8,8 @@ const BUSINESS_NAME = "Perfectly Polished Nails";
 const BUSINESS_PHONE = "01977 702 827";
 const BUSINESS_EMAIL = "admin@perfectlypolishednails.uk";
 const BUSINESS_MESSENGER_URL = "http://m.me/perfectlypolishedfeatherstone";
+const FACEBOOK_REVIEW_URL = "http://bit.ly/PP-FBReview";
+const GOOGLE_REVIEW_URL = "http://bit.ly/PP-GReview";
 const ACCENT_COLOR = "#b5739e";
 
 export type AppointmentEmailDetails = {
@@ -190,6 +192,13 @@ export function reminderEmail(d: AppointmentEmailDetails): { subject: string; ht
   return { subject: `Reminder: your appointment tomorrow at ${formatTime(d.startTime)}`, html };
 }
 
+/** A small pill-style link button — used for the two review links below. */
+function reviewButton(url: string, label: string): string {
+  return `<a href="${url}" style="display:inline-block; background:${ACCENT_COLOR}; color:#ffffff; text-decoration:none; font-weight:bold; padding:10px 18px; border-radius:6px; margin:4px 8px 4px 0;">${escapeHtml(
+    label
+  )}</a>`;
+}
+
 export function thankYouEmail(d: AppointmentEmailDetails): { subject: string; html: string } {
   const html = layout(
     "Thank you for visiting!",
@@ -197,6 +206,11 @@ export function thankYouEmail(d: AppointmentEmailDetails): { subject: string; ht
      <p>Thanks so much for coming in to see us${
        d.staffName ? ` and letting ${escapeHtml(d.staffName)} take care of you` : ""
      } today. We hope you love your ${escapeHtml(serviceList(d.serviceNames))}!</p>
+     <p>If you have a moment, a review really helps us out:</p>
+     <p>${reviewButton(FACEBOOK_REVIEW_URL, "Review us on Facebook")}${reviewButton(
+       GOOGLE_REVIEW_URL,
+       "Review us on Google"
+     )}</p>
      <p>We'd love to see you again — ${contactPhrase()} any time you'd like to
      book your next visit.</p>`
   );
