@@ -43,6 +43,7 @@ function ServicesPageInner() {
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   async function load() {
     setLoading(true);
@@ -192,7 +193,12 @@ function ServicesPageInner() {
     load();
   }
 
-  const grouped = groupByCategory(services);
+  const searchTerm = search.trim().toLowerCase();
+  const filteredServices = searchTerm
+    ? services.filter((s) => s.name.toLowerCase().includes(searchTerm))
+    : services;
+  const grouped = groupByCategory(filteredServices);
+  const isFiltering = searchTerm.length > 0;
 
   return (
     <>
@@ -205,14 +211,22 @@ function ServicesPageInner() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()}
       >
-        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search services…"
+            />
+          </div>
           <button className="primary" onClick={openAddForm}>
             Add service
           </button>
         </div>
-        <p style={{ color: "#666", fontSize: 14, marginTop: -8 }}>
-          Drag a service up or down to reorder it within its category. This is the order it
-          appears in when booking an appointment.
+        <p style={{ color: "#666", fontSize: 14, marginTop: 8 }}>
+          {isFiltering
+            ? "Clear the search to drag and reorder services."
+            : "Drag a service up or down to reorder it within its category. This is the order it appears in when booking an appointment."}
         </p>
 
         {formOpen && (
@@ -275,6 +289,10 @@ function ServicesPageInner() {
           <div className="card">
             <p>No services added yet.</p>
           </div>
+        ) : grouped.length === 0 ? (
+          <div className="card">
+            <p>No services match that search.</p>
+          </div>
         ) : (
           grouped.map((group) => (
             <div key={group.category} className="card">
@@ -286,7 +304,7 @@ function ServicesPageInner() {
                   <div
                     key={s.id}
                     className={`service-drag-row${draggedId === s.id ? " dragging" : ""}`}
-                    draggable
+                    draggable={!isFiltering}
                     onDragStart={(e) => handleDragStart(e, s.id)}
                     onDragEnd={() => setDraggedId(null)}
                     onDragOver={(e) => e.preventDefault()}
@@ -295,9 +313,11 @@ function ServicesPageInner() {
                       handleDrop(s.id);
                     }}
                   >
-                    <span className="drag-handle" title="Drag to reorder">
-                      ⠿
-                    </span>
+                    {!isFiltering && (
+                      <span className="drag-handle" title="Drag to reorder">
+                        ⠿
+                      </span>
+                    )}
                     <span style={{ flex: 1 }}>
                       {s.name} — {s.duration_minutes} min
                       {s.price != null ? ` — £${s.price}` : ""}
