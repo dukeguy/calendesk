@@ -1,0 +1,91 @@
+import { NextResponse } from "next/server";
+import { getServiceSupabase, isAuthorizedCronRequest } from "@/lib/email/supabaseServiceClient";
+import { sendZohoEmail } from "@/lib/email/zoho";
+import { thankYouEmail } from "@/lib/email/templates";
+
+export const runtime = "nodejs";
+
+type ThankYouRow = {
+  id: string;
+  start_time: string;
+  end_time: string;
+  staff: { full_name: string } | null;
+  customers: { first_name: string; last_name: string | null; email: string | null } | null;
+  appointment_services: {
+    position: number | null;
+    services: { name: string } | null;
+  }[];
+};
+
+// Scheduled by vercel.json. Sends a thank-you once an appointment finished
+// at least 2 hours ago (so it lands after the customer's got home, not
+// mid-visit) and hasn't had one yet. The 14-day lower bound is just a
+// safety net so a gap in cron runs can never suddenly thank-you-email a
+// backlog of very old appointments.
+export async function GET(request: Request) {
+  if (!isAuthorizedCronRequest(request)) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const supabase = getServiceSupabase();
+  const now = new Date();
+  const dueBy = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  const earliestConsidered = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .select(
+      "id, start_time, end_time, staff:staff_id(full_name), customers:customer_id(first_name,last_name,email), appointment_services(position, services:service_id(name))"
+    )
+    .is("thank_you_sent_at", null)
+    .lte("end_time", dueBy.toISOString())
+    .gt("end_time", earliestConsidered.toISOString());
+
+  if (error) {
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+
+  const rows = (data ?? []) as unknown as ThankYouRow[];
+  let sent = 0;
+  const failures: string[] = [];
+
+  for (const row of rows) {
+    const email = row.customers?.email;
+    if (!email) {
+      await supabase
+        .from("appointments")
+        .update({ thank_you_sent_at: new Date().toISOString() })
+        .eq("id", row.id);
+      continue;
+    }
+
+    const customerName =
+      [row.customers?.first_name, row.customers?.last_name].filter(Boolean).join(" ") || "there";
+    const serviceNames = [...(row.appointment_services ?? [])]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .map((l) => l.services?.name)
+      .filter((n): n is string => Boolean(n));
+
+    const { subject, html } = thankYouEmail({
+      customerName,
+      staffName: row.staff?.full_name ?? null,
+      serviceNames,
+      startTime: row.start_time,
+      endTime: row.end_time,
+    });
+
+    try {
+      await sendZohoEmail({ to: email, toName: customerName, subject, html });
+      await supabase
+        .from("appointments")
+        .update({ thank_you_sent_at: new Date().toISOString() })
+        .eq("id", row.id);
+      sent++;
+    } catch (err) {
+      failures.push(row.id);
+      console.error("thank-you email failed for appointment", row.id, err);
+    }
+  }
+
+  return NextResponse.json({ ok: true, checked: rows.length, sent, failures });
+}

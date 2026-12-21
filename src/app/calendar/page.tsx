@@ -25,6 +25,7 @@ import {
 } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
+import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/categories";
 import {
   DAY_NAMES_SHORT,
@@ -105,7 +106,12 @@ type AppointmentRow = {
   recurrence_id: string | null;
   recurrence_rule: string | null;
   staff: { full_name: string } | null;
-  customers: { first_name: string; last_name: string | null; phone: string | null } | null;
+  customers: {
+    first_name: string;
+    last_name: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null;
   appointment_services: {
     service_id: string;
     position: number | null;
@@ -414,6 +420,13 @@ function CalendarPageInner() {
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
   const [selectedCustomerPhone, setSelectedCustomerPhone] = useState("");
+  const [selectedCustomerEmail, setSelectedCustomerEmail] = useState("");
+  // The appointment's start/end at the moment the edit form was opened —
+  // compared against the (possibly edited) start/end on save so we only
+  // offer to email the customer about a reschedule when the time actually
+  // changed, not on every edit.
+  const [editingOriginalStart, setEditingOriginalStart] = useState("");
+  const [editingOriginalEnd, setEditingOriginalEnd] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
   // Customer search results come straight from the database as the user
   // types — there are thousands of customers, far too many to load and
@@ -484,7 +497,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
       );
 
     if (error) {
@@ -543,6 +556,7 @@ function CalendarPageInner() {
             notes: row.notes,
             customerName: custName,
             customerPhone: row.customers?.phone ?? null,
+            customerEmail: row.customers?.email ?? null,
             services: orderedServices,
             totalPrice,
             staffName: row.staff?.full_name ?? "",
@@ -715,6 +729,9 @@ function CalendarPageInner() {
     setCustomerId("");
     setSelectedCustomerName("");
     setSelectedCustomerPhone("");
+    setSelectedCustomerEmail("");
+    setEditingOriginalStart("");
+    setEditingOriginalEnd("");
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds([]);
@@ -760,6 +777,7 @@ function CalendarPageInner() {
       customerId: string | null;
       customerName?: string;
       customerPhone?: string | null;
+      customerEmail?: string | null;
       serviceIds: string[];
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
@@ -770,12 +788,15 @@ function CalendarPageInner() {
     setCustomerId(props.customerId ?? "");
     setSelectedCustomerName(props.customerName ?? "");
     setSelectedCustomerPhone(props.customerPhone ?? "");
+    setSelectedCustomerEmail(props.customerEmail ?? "");
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
     setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
     setEnd(ev.end ? toLocalInputValue(ev.end) : "");
+    setEditingOriginalStart(ev.start ? ev.start.toISOString() : "");
+    setEditingOriginalEnd(ev.end ? ev.end.toISOString() : "");
     setError(null);
     setEditingRecurrenceId(props.recurrenceId ?? null);
     setEditingRecurrenceLabel(props.recurrenceRule ?? null);
@@ -1039,6 +1060,26 @@ function CalendarPageInner() {
         });
       }
 
+      // Only offer to email about this edit when the date/time actually
+      // changed — not for every tweak (e.g. swapping which services are
+      // booked, or reassigning staff, doesn't need a "rescheduled" email).
+      const timeChanged =
+        payload.start_time !== editingOriginalStart || payload.end_time !== editingOriginalEnd;
+      if (timeChanged && selectedCustomerEmail) {
+        if (confirm(`Email ${selectedCustomerName || "the customer"} about this time change?`)) {
+          sendAppointmentEmail({
+            kind: "moved",
+            to: selectedCustomerEmail,
+            customerName: selectedCustomerName || "there",
+            staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
+            serviceNames: selectedServiceObjects.map((s) => s.name),
+            startTime: payload.start_time,
+            endTime: payload.end_time,
+            previousStartTime: editingOriginalStart,
+          });
+        }
+      }
+
       closeForm();
       loadAppointments();
       return;
@@ -1109,6 +1150,23 @@ function CalendarPageInner() {
       });
     }
 
+    // Booking confirmations go out automatically (no need to ask, unlike
+    // cancelling/rescheduling) — just one email even for a repeating
+    // series, covering the first occurrence and noting that it repeats.
+    if (selectedCustomerEmail) {
+      const firstRow = appointmentRows[0];
+      sendAppointmentEmail({
+        kind: "confirmation",
+        to: selectedCustomerEmail,
+        customerName: selectedCustomerName || "there",
+        staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
+        serviceNames: selectedServiceObjects.map((s) => s.name),
+        startTime: firstRow.start_time,
+        endTime: firstRow.end_time,
+        recurrenceNote: recurrenceRule,
+      });
+    }
+
     closeForm();
     loadAppointments();
   }
@@ -1148,6 +1206,17 @@ function CalendarPageInner() {
     setPinFor(null);
     if (!editingId) return;
 
+    // Captured before the delete happens — once the row's gone there's
+    // nothing left to look this up from.
+    const cancelledDetails = {
+      customerEmail: selectedCustomerEmail,
+      customerName: selectedCustomerName || "there",
+      staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
+      serviceNames: selectedServiceObjects.map((s) => s.name),
+      startTime: start ? new Date(start).toISOString() : "",
+      endTime: end ? new Date(end).toISOString() : "",
+    };
+
     const { error } =
       scope === "series" && editingRecurrenceId
         ? await supabase.from("appointments").delete().eq("recurrence_id", editingRecurrenceId)
@@ -1166,8 +1235,55 @@ function CalendarPageInner() {
       });
     }
 
+    if (cancelledDetails.customerEmail && cancelledDetails.startTime) {
+      if (confirm(`Email ${cancelledDetails.customerName} that this appointment was cancelled?`)) {
+        sendAppointmentEmail({
+          kind: "cancelled",
+          to: cancelledDetails.customerEmail,
+          customerName: cancelledDetails.customerName,
+          staffName: cancelledDetails.staffName,
+          serviceNames: cancelledDetails.serviceNames,
+          startTime: cancelledDetails.startTime,
+          endTime: cancelledDetails.endTime,
+          recurrenceNote:
+            scope === "series" ? "This cancels every occurrence in the repeating series." : null,
+        });
+      }
+    }
+
     closeForm();
     loadAppointments();
+  }
+
+  // Shared by drag (handleEventDrop) and resize (handleEventResize) below —
+  // both change an appointment's start/end the same "moved" way, just via
+  // a different FullCalendar gesture.
+  function maybeEmailAboutMove(event: {
+    start: Date | null;
+    end: Date | null;
+    extendedProps: unknown;
+  }, oldEvent: { start: Date | null; end: Date | null }) {
+    const props = event.extendedProps as {
+      isBlocked?: boolean;
+      customerName?: string;
+      customerEmail?: string | null;
+      staffName?: string;
+      services?: { name: string }[];
+    };
+    if (props.isBlocked || !props.customerEmail || !event.start || !event.end) return;
+
+    if (confirm(`Email ${props.customerName || "the customer"} about this time change?`)) {
+      sendAppointmentEmail({
+        kind: "moved",
+        to: props.customerEmail,
+        customerName: props.customerName || "there",
+        staffName: props.staffName ?? null,
+        serviceNames: (props.services ?? []).map((s) => s.name),
+        startTime: event.start.toISOString(),
+        endTime: event.end.toISOString(),
+        previousStartTime: oldEvent.start ? oldEvent.start.toISOString() : undefined,
+      });
+    }
   }
 
   // A blocked time's FullCalendar event id is "blocked-<uuid>" (not the
@@ -1198,7 +1314,11 @@ function CalendarPageInner() {
       return;
     }
 
-    if (props.isBlocked) loadBlockedTimes();
+    if (props.isBlocked) {
+      loadBlockedTimes();
+    } else {
+      maybeEmailAboutMove(event, dropInfo.oldEvent);
+    }
   }
 
   async function handleEventResize(resizeInfo: EventResizeDoneArg) {
@@ -1226,7 +1346,11 @@ function CalendarPageInner() {
       return;
     }
 
-    if (props.isBlocked) loadBlockedTimes();
+    if (props.isBlocked) {
+      loadBlockedTimes();
+    } else {
+      maybeEmailAboutMove(event, resizeInfo.oldEvent);
+    }
   }
 
   function renderEventContent(arg: EventContentArg) {
@@ -1532,6 +1656,7 @@ function CalendarPageInner() {
                   setCustomerId("");
                   setSelectedCustomerName("");
                   setSelectedCustomerPhone("");
+                  setSelectedCustomerEmail("");
                   setCustomerSearch("");
                   setCustomerSearchResults([]);
                 }}
@@ -1568,6 +1693,7 @@ function CalendarPageInner() {
                           setCustomerId(c.id);
                           setSelectedCustomerName(customerFullName(c));
                           setSelectedCustomerPhone(c.phone ?? "");
+                          setSelectedCustomerEmail(c.email ?? "");
                           setCustomerSearch("");
                           setCustomerSearchResults([]);
                         }}
