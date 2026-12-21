@@ -11,6 +11,16 @@
 //                           sending mailbox (from GET /api/accounts)
 //   ZOHO_FROM_EMAIL       — the mailbox address to send from, e.g.
 //                           admin@perfectlypolishednails.uk
+//   ZOHO_FROM_NAME        — the display name shown as the sender, e.g.
+//                           "Perfectly Polished Nails". Optional — falls
+//                           back to the business name below if unset.
+//                           Note: Zoho Mail appears to largely determine
+//                           the shown sender name from the mailbox's own
+//                           "Display Name" setting in Zoho Mail itself
+//                           rather than from this API call, so if emails
+//                           keep showing the wrong name after setting
+//                           this, the fix is in Zoho Mail → Settings →
+//                           that mailbox's account details.
 //   ZOHO_DC               — Zoho's data-centre suffix: "eu", "com", "in",
 //                           "com.au", "com.cn" or "jp". Defaults to "eu".
 
@@ -77,6 +87,7 @@ export async function sendZohoEmail({ to, toName, subject, html }: SendEmailInpu
   const dc = zohoDomain();
   const accountId = requireEnv("ZOHO_ACCOUNT_ID");
   const fromEmail = requireEnv("ZOHO_FROM_EMAIL");
+  const fromName = process.env.ZOHO_FROM_NAME?.trim() || "Perfectly Polished Nails";
   const accessToken = await getAccessToken();
 
   const res = await fetch(`https://mail.zoho.${dc}/api/accounts/${accountId}/messages`, {
@@ -86,7 +97,7 @@ export async function sendZohoEmail({ to, toName, subject, html }: SendEmailInpu
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      fromAddress: fromEmail,
+      fromAddress: `${fromName} <${fromEmail}>`,
       toAddress: toName ? `${toName} <${to}>` : to,
       subject,
       content: html,
