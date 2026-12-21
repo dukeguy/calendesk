@@ -1601,6 +1601,7 @@ function CalendarPageInner() {
                     <span
                       className="drag-handle"
                       onPointerDown={(e) => onServiceHandlePointerDown(e, svc.id)}
+                      onContextMenu={(e) => e.preventDefault()}
                     >
                       ⠿
                     </span>

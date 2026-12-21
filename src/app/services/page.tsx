@@ -288,6 +288,7 @@ function ServicesPageInner() {
                         className="drag-handle"
                         title="Drag to reorder"
                         onPointerDown={(e) => onHandlePointerDown(e, s.id)}
+                        onContextMenu={(e) => e.preventDefault()}
                       >
                         ⠿
                       </span>

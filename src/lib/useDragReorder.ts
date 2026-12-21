@@ -178,8 +178,16 @@ function computeNewOrder<T extends { id: string }>(
   const dragged = list[draggedIndex];
   const draggedGroup = groupKey?.(dragged);
 
+  // The dragged row itself is excluded from these comparisons — it's being
+  // moved to track the pointer (see repositionDraggedRow), so its rect no
+  // longer reflects a stable position and measuring against it would throw
+  // the whole calculation off (this was the bug behind dragging only ever
+  // moving one slot: comparing the pointer to the dragged row's own,
+  // pointer-following rect made it "find itself" as the target almost
+  // immediately and stop).
   let targetIndex: number | null = null;
   for (let i = 0; i < list.length; i++) {
+    if (i === draggedIndex) continue;
     if (groupKey && groupKey(list[i]) !== draggedGroup) continue;
     const el = refs.get(list[i].id);
     if (!el) continue;
@@ -191,6 +199,7 @@ function computeNewOrder<T extends { id: string }>(
   }
   if (targetIndex === null) {
     for (let i = list.length - 1; i >= 0; i--) {
+      if (i === draggedIndex) continue;
       if (!groupKey || groupKey(list[i]) === draggedGroup) {
         targetIndex = i;
         break;
