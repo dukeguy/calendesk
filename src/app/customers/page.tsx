@@ -4,11 +4,41 @@ import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import PinConfirmModal from "@/components/PinConfirmModal";
-import { supabase, Customer, Staff } from "@/lib/supabaseClient";
+import { supabase, Customer, Staff, customerFullName } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 
 const PAGE_SIZE = 50;
+const PAST_PAGE_SIZE = 20;
+
+type HistoryAppointment = {
+  id: string;
+  start_time: string;
+  staffName: string | null;
+  serviceNames: string[];
+};
+
+type HistoryRow = {
+  id: string;
+  start_time: string;
+  staff: { full_name: string } | null;
+  appointment_services: {
+    position: number | null;
+    services: { name: string } | null;
+  }[];
+};
+
+function mapHistoryRow(row: HistoryRow): HistoryAppointment {
+  return {
+    id: row.id,
+    start_time: row.start_time,
+    staffName: row.staff?.full_name ?? null,
+    serviceNames: [...(row.appointment_services ?? [])]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .map((link) => link.services?.name)
+      .filter((name): name is string => !!name),
+  };
+}
 
 function Modal({
   title,
@@ -51,6 +81,16 @@ function CustomersPageInner() {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [upcomingAppointments, setUpcomingAppointments] = useState<HistoryAppointment[]>([]);
+  const [pastAppointments, setPastAppointments] = useState<HistoryAppointment[]>([]);
+  const [pastOffset, setPastOffset] = useState(0);
+  const [pastHasMore, setPastHasMore] = useState(true);
+  const [pastLoadingMore, setPastLoadingMore] = useState(false);
 
   // Debounce the search box so we're not re-querying on every keystroke, and
   // jump back to page 1 whenever the search term actually changes.
@@ -192,6 +232,93 @@ function CustomersPageInner() {
     else load();
   }
 
+  const APPOINTMENT_SELECT =
+    "id, start_time, staff:staff_id(full_name), appointment_services(position, services:service_id(name))";
+
+  async function openHistory(c: Customer) {
+    setHistoryCustomer(c);
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    setHistoryError(null);
+    setUpcomingAppointments([]);
+    setPastAppointments([]);
+    setPastOffset(0);
+    setPastHasMore(true);
+
+    const nowIso = new Date().toISOString();
+
+    const [upcomingResult, pastResult] = await Promise.all([
+      supabase
+        .from("appointments")
+        .select(APPOINTMENT_SELECT)
+        .eq("customer_id", c.id)
+        .gte("start_time", nowIso)
+        .order("start_time", { ascending: true }),
+      supabase
+        .from("appointments")
+        .select(APPOINTMENT_SELECT)
+        .eq("customer_id", c.id)
+        .lt("start_time", nowIso)
+        .order("start_time", { ascending: false })
+        .range(0, PAST_PAGE_SIZE - 1),
+    ]);
+
+    setHistoryLoading(false);
+
+    if (upcomingResult.error || pastResult.error) {
+      setHistoryError((upcomingResult.error ?? pastResult.error)?.message ?? "Something went wrong.");
+      return;
+    }
+
+    setUpcomingAppointments(
+      ((upcomingResult.data ?? []) as unknown as HistoryRow[]).map(mapHistoryRow)
+    );
+    const pastRows = ((pastResult.data ?? []) as unknown as HistoryRow[]).map(mapHistoryRow);
+    setPastAppointments(pastRows);
+    setPastOffset(pastRows.length);
+    setPastHasMore(pastRows.length === PAST_PAGE_SIZE);
+  }
+
+  async function loadMorePast() {
+    if (!historyCustomer) return;
+    setPastLoadingMore(true);
+
+    const { data, error } = await supabase
+      .from("appointments")
+      .select(APPOINTMENT_SELECT)
+      .eq("customer_id", historyCustomer.id)
+      .lt("start_time", new Date().toISOString())
+      .order("start_time", { ascending: false })
+      .range(pastOffset, pastOffset + PAST_PAGE_SIZE - 1);
+
+    setPastLoadingMore(false);
+
+    if (error) {
+      setHistoryError(error.message);
+      return;
+    }
+
+    const rows = ((data ?? []) as unknown as HistoryRow[]).map(mapHistoryRow);
+    setPastAppointments((prev) => [...prev, ...rows]);
+    setPastOffset((prev) => prev + rows.length);
+    setPastHasMore(rows.length === PAST_PAGE_SIZE);
+  }
+
+  function closeHistory() {
+    setHistoryOpen(false);
+    setHistoryCustomer(null);
+  }
+
+  function formatApptDateTime(iso: string): string {
+    const d = new Date(iso);
+    return `${d.toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    })} at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+
   const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const rangeStart = totalCount === 0 ? 0 : page * PAGE_SIZE + 1;
   const rangeEnd = Math.min(totalCount, (page + 1) * PAGE_SIZE);
@@ -263,6 +390,71 @@ function CustomersPageInner() {
           />
         )}
 
+        {historyOpen && historyCustomer && (
+          <Modal
+            title={`Appointment history — ${customerFullName(historyCustomer)}`}
+            onClose={closeHistory}
+          >
+            {historyLoading ? (
+              <p>Loading…</p>
+            ) : historyError ? (
+              <p className="error-text">{historyError}</p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 20, maxHeight: "60vh", overflowY: "auto" }}>
+                <div>
+                  <h4 style={{ margin: "0 0 8px" }}>Upcoming</h4>
+                  {upcomingAppointments.length === 0 ? (
+                    <p style={{ color: "#888", margin: 0 }}>No upcoming appointments.</p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {upcomingAppointments.map((appt) => (
+                        <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
+                          <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
+                          <div style={{ color: "#666", fontSize: 13 }}>
+                            {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                            {appt.staffName && ` · with ${appt.staffName}`}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h4 style={{ margin: "0 0 8px" }}>Past</h4>
+                  {pastAppointments.length === 0 ? (
+                    <p style={{ color: "#888", margin: 0 }}>No past appointments.</p>
+                  ) : (
+                    <>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {pastAppointments.map((appt) => (
+                          <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
+                            <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
+                            <div style={{ color: "#666", fontSize: 13 }}>
+                              {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                              {appt.staffName && ` · with ${appt.staffName}`}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {pastHasMore && (
+                        <button
+                          type="button"
+                          onClick={loadMorePast}
+                          disabled={pastLoadingMore}
+                          style={{ marginTop: 10 }}
+                        >
+                          {pastLoadingMore ? "Loading…" : "Load more"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </Modal>
+        )}
+
         <div className="card">
           {loading ? (
             <p>Loading…</p>
@@ -273,8 +465,7 @@ function CustomersPageInner() {
               <table>
                 <thead>
                   <tr>
-                    <th>First Name</th>
-                    <th>Last Name</th>
+                    <th>Name</th>
                     <th>Email</th>
                     <th>Phone</th>
                     <th></th>
@@ -283,8 +474,16 @@ function CustomersPageInner() {
                 <tbody>
                   {customers.map((c) => (
                     <tr key={c.id}>
-                      <td>{c.first_name}</td>
-                      <td>{c.last_name}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="customer-name-link"
+                          onClick={() => openHistory(c)}
+                          title="See this customer's appointment history"
+                        >
+                          {customerFullName(c)}
+                        </button>
+                      </td>
                       <td>{c.email}</td>
                       <td>{c.phone}</td>
                       <td style={{ display: "flex", gap: 6 }}>
