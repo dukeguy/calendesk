@@ -1624,10 +1624,16 @@ function CalendarPageInner() {
 
   const totalMinutes = totalDurationFor(serviceIds);
   const availableToAdd = services.filter((s) => !serviceIds.includes(s.id));
+  const trimmedServiceSearch = serviceSearch.trim();
   const searchResults = availableToAdd.filter((s) =>
-    s.name.toLowerCase().includes(serviceSearch.trim().toLowerCase())
+    s.name.toLowerCase().includes(trimmedServiceSearch.toLowerCase())
   );
-  const groupedSearchResults = groupByCategory(searchResults);
+  // Nothing typed yet — rather than an empty box waiting for input, show
+  // the first few services (same order as the Services page, i.e. however
+  // the salon has them sorted — normally most-booked-first) so the common
+  // ones are one click away.
+  const suggestedServices = trimmedServiceSearch.length === 0 ? availableToAdd.slice(0, 5) : null;
+  const groupedSearchResults = groupByCategory(suggestedServices ?? searchResults);
 
   const selectedServiceObjects = serviceIds
     .map((id) => services.find((s) => s.id === id))
@@ -1794,9 +1800,14 @@ function CalendarPageInner() {
               value={serviceSearch}
               onChange={(e) => setServiceSearch(e.target.value)}
             />
-            {(serviceSearch.length > 0 || availableToAdd.length <= 8) && (
+            {availableToAdd.length > 0 && (
               <div className="service-search-results">
-                {searchResults.length === 0 ? (
+                {suggestedServices && availableToAdd.length > suggestedServices.length && (
+                  <p className="search-hint" style={{ margin: "0 0 4px" }}>
+                    Most common — type to search the rest
+                  </p>
+                )}
+                {groupedSearchResults.length === 0 ? (
                   <p className="search-hint">No matching services.</p>
                 ) : (
                   groupedSearchResults.map((group) => (
