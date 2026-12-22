@@ -77,10 +77,14 @@ create table if not exists appointments (
   -- send either one twice.
   reminder_sent_at timestamptz,
   thank_you_sent_at timestamptz,
+  -- 'booked' unless cancelled or marked as a no-show — cancelling/no-show
+  -- never deletes the row, so it stays in the customer's history.
+  status text not null default 'booked' check (status in ('booked', 'cancelled', 'no_show')),
   created_at timestamptz not null default now()
 );
 
 create index if not exists appointments_recurrence_id_idx on appointments (recurrence_id);
+create index if not exists appointments_status_idx on appointments (status);
 
 -- An appointment can have one or more services booked on it, in a chosen
 -- order (position) that's specific to that booking. The same service can
@@ -379,6 +383,7 @@ create table if not exists email_settings (
   send_moved boolean not null default true,
   send_reminder boolean not null default true,
   send_thank_you boolean not null default true,
+  send_no_show boolean not null default true,
   updated_at timestamptz not null default now(),
   check (id = 1)
 );

@@ -160,6 +160,23 @@ export function cancelledEmail(d: AppointmentEmailDetails): { subject: string; h
   return { subject: "Your appointment has been cancelled", html };
 }
 
+export function noShowEmail(d: AppointmentEmailDetails): { subject: string; html: string } {
+  const rows: [string, string][] = [
+    ["Service", escapeHtml(serviceList(d.serviceNames))],
+    ["Was", escapeHtml(formatDateTime(d.startTime))],
+  ];
+
+  const html = layout(
+    "We missed you",
+    `<p>Hi ${escapeHtml(d.customerName)},</p>
+     <p>We've marked your appointment at ${escapeHtml(BUSINESS_NAME)} as a no-show, as we
+     weren't able to see you at the booked time.</p>
+     ${detailsTable(rows)}
+     <p>If this isn't right, or you'd like to rebook, ${contactPhrase()}.</p>`
+  );
+  return { subject: "We missed you — appointment marked as a no-show", html };
+}
+
 export function movedEmail(d: AppointmentEmailDetails): { subject: string; html: string } {
   const rows: [string, string][] = [["Service", escapeHtml(serviceList(d.serviceNames))]];
   if (d.previousStartTime) rows.push(["Was", escapeHtml(formatDateTime(d.previousStartTime))]);

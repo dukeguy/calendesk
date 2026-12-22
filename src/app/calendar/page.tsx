@@ -22,6 +22,7 @@ import {
   ShiftOverride,
   BlockedTime,
   EmailSettings,
+  AppointmentStatus,
   customerFullName,
 } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
@@ -114,6 +115,7 @@ type AppointmentRow = {
   notes: string | null;
   recurrence_id: string | null;
   recurrence_rule: string | null;
+  status: AppointmentStatus;
   staff: { full_name: string } | null;
   customers: {
     first_name: string;
@@ -227,6 +229,14 @@ function Modal({
   children: React.ReactNode;
   className?: string;
 }) {
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
@@ -251,7 +261,7 @@ function Modal({
 }
 
 function CalendarPageInner() {
-  const { isKiosk } = useCurrentStaff();
+  const { isKiosk, isAdmin } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -268,12 +278,14 @@ function CalendarPageInner() {
     send_moved: true,
     send_reminder: true,
     send_thank_you: true,
+    send_no_show: true,
     updated_at: "",
   });
   const [error, setError] = useState<string | null>(null);
-  // Set to "save" or "delete" while a kiosk device is waiting on a PIN to
-  // confirm whichever of those two actions was just requested.
-  const [pinFor, setPinFor] = useState<"save" | "delete" | null>(null);
+  // Set to "save", "delete", "cancel" or "no_show" while a kiosk device is
+  // waiting on a PIN to confirm whichever of those actions was just
+  // requested.
+  const [pinFor, setPinFor] = useState<"save" | "delete" | "cancel" | "no_show" | null>(null);
 
   // Zoom level (grid minutes per slot) and the current month/week/day view,
   // remembered per browser. Rendering of the calendar is held back (via
@@ -437,6 +449,10 @@ function CalendarPageInner() {
   // they're stored and shown in on the calendar.
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // "booked" for a brand-new appointment; reflects the real row's status
+  // once an existing one is opened for editing. Drives which of the
+  // Cancel/No-show/Delete buttons show.
+  const [editingStatus, setEditingStatus] = useState<AppointmentStatus>("booked");
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
@@ -535,7 +551,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
       );
 
     if (error) {
@@ -587,6 +603,10 @@ function CalendarPageInner() {
           backgroundColor: "#ffffff",
           borderColor: getCategoryColor(primaryCategory),
           textColor: "#1a1a1a",
+          // A cancelled or no-show appointment stays on the calendar (see
+          // eventClassNames/renderEventContent for how it's shown) but
+          // shouldn't be draggable/resizable as if it were still active.
+          editable: row.status === "booked",
           extendedProps: {
             staffId: row.staff_id,
             customerId: row.customer_id,
@@ -600,6 +620,7 @@ function CalendarPageInner() {
             staffName: row.staff?.full_name ?? "",
             recurrenceId: row.recurrence_id,
             recurrenceRule: row.recurrence_rule,
+            status: row.status,
           },
         };
       })
@@ -630,6 +651,7 @@ function CalendarPageInner() {
         "id, start_time, staff:staff_id(full_name), appointment_services(position, services:service_id(name))"
       )
       .eq("customer_id", customerId)
+      .eq("status", "booked")
       .gte("start_time", new Date().toISOString())
       .order("start_time", { ascending: true })
       .limit(editingId ? 6 : 5);
@@ -763,6 +785,7 @@ function CalendarPageInner() {
 
   function resetForm() {
     setEditingId(null);
+    setEditingStatus("booked");
     setStaffId("");
     setCustomerId("");
     setSelectedCustomerName("");
@@ -820,9 +843,11 @@ function CalendarPageInner() {
       serviceIds: string[];
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
+      status?: AppointmentStatus;
     };
 
     setEditingId(ev.id);
+    setEditingStatus(props.status ?? "booked");
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setSelectedCustomerName(props.customerName ?? "");
@@ -1306,6 +1331,126 @@ function CalendarPageInner() {
     loadAppointments();
   }
 
+  // "No show" is only offered once the appointment's start time has passed —
+  // mirrors the same past/future test used elsewhere (isPastEvent), just
+  // against the form's own `start` field rather than a calendar event.
+  function isEditingStartInPast(): boolean {
+    if (!start) return false;
+    return new Date(start).getTime() < nowMs;
+  }
+
+  function handleCancelAppointment() {
+    if (!editingId) return;
+    if (!confirm("Cancel this appointment? It'll stay on record as cancelled.")) return;
+    if (isKiosk) {
+      setPinFor("cancel");
+      return;
+    }
+    performCancel();
+  }
+
+  async function performCancel(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
+
+    const details = {
+      customerEmail: selectedCustomerEmail,
+      customerName: selectedCustomerName || "there",
+      staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
+      serviceNames: selectedServiceSlots.map((s) => s.name),
+      startTime: start ? new Date(start).toISOString() : "",
+      endTime: end ? new Date(end).toISOString() : "",
+    };
+
+    const { error } = await supabase
+      .from("appointments")
+      .update({ status: "cancelled" })
+      .eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_cancel", recordId: editingId });
+    }
+
+    if (details.customerEmail && details.startTime && emailSettings.send_cancelled) {
+      if (confirm(`Email ${details.customerName} that this appointment was cancelled?`)) {
+        sendAppointmentEmail({
+          kind: "cancelled",
+          to: details.customerEmail,
+          customerName: details.customerName,
+          staffName: details.staffName,
+          serviceNames: details.serviceNames,
+          startTime: details.startTime,
+          endTime: details.endTime,
+          recurrenceNote: null,
+        });
+      }
+    }
+
+    closeForm();
+    loadAppointments();
+  }
+
+  function handleNoShow() {
+    if (!editingId) return;
+    if (!confirm("Mark this appointment as a no-show? It'll stay on record.")) return;
+    if (isKiosk) {
+      setPinFor("no_show");
+      return;
+    }
+    performNoShow();
+  }
+
+  async function performNoShow(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
+
+    const details = {
+      customerEmail: selectedCustomerEmail,
+      customerName: selectedCustomerName || "there",
+      staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
+      serviceNames: selectedServiceSlots.map((s) => s.name),
+      startTime: start ? new Date(start).toISOString() : "",
+      endTime: end ? new Date(end).toISOString() : "",
+    };
+
+    const { error } = await supabase
+      .from("appointments")
+      .update({ status: "no_show" })
+      .eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_no_show", recordId: editingId });
+    }
+
+    if (details.customerEmail && details.startTime && emailSettings.send_no_show) {
+      if (confirm(`Email ${details.customerName} that they were marked as a no-show?`)) {
+        sendAppointmentEmail({
+          kind: "no_show",
+          to: details.customerEmail,
+          customerName: details.customerName,
+          staffName: details.staffName,
+          serviceNames: details.serviceNames,
+          startTime: details.startTime,
+          endTime: details.endTime,
+          recurrenceNote: null,
+        });
+      }
+    }
+
+    closeForm();
+    loadAppointments();
+  }
+
   // Shared by drag (handleEventDrop) and resize (handleEventResize) below —
   // both change an appointment's start/end the same "moved" way, just via
   // a different FullCalendar gesture.
@@ -1421,6 +1566,7 @@ function CalendarPageInner() {
       totalPrice?: number | null;
       staffName?: string;
       recurrenceId?: string | null;
+      status?: AppointmentStatus;
     };
 
     if (props.isBlocked) {
@@ -1456,6 +1602,8 @@ function CalendarPageInner() {
               🔁
             </span>
           )}
+          {props.status === "cancelled" && <span className="fc-event-status-badge"> Cancelled</span>}
+          {props.status === "no_show" && <span className="fc-event-status-badge"> No-show</span>}
         </div>
         <div className="fc-event-custom-chips">
           {(props.services ?? []).map((svc, i) => (
@@ -1614,6 +1762,7 @@ function CalendarPageInner() {
       customerPhone?: string | null;
       totalPrice?: number | null;
       recurrenceId?: string | null;
+      status?: AppointmentStatus;
     };
     const evArg = {
       start: e.start ? new Date(e.start as string) : null,
@@ -1628,7 +1777,9 @@ function CalendarPageInner() {
         className={
           "week-grid-event" +
           (props.isBlocked ? " week-grid-event-blocked" : "") +
-          (isPastEvent(evArg.end) ? " week-grid-event-past" : "")
+          (isPastEvent(evArg.end) ? " week-grid-event-past" : "") +
+          (props.status === "cancelled" ? " week-grid-event-cancelled" : "") +
+          (props.status === "no_show" ? " week-grid-event-no-show" : "")
         }
         onClick={() =>
           props.isBlocked
@@ -1652,6 +1803,8 @@ function CalendarPageInner() {
               <span className="week-grid-event-price"> · {formatPrice(props.totalPrice)}</span>
             )}
             {props.recurrenceId && <span title="Part of a repeating appointment"> 🔁</span>}
+            {props.status === "cancelled" && <span className="week-grid-event-status"> Cancelled</span>}
+            {props.status === "no_show" && <span className="week-grid-event-status"> No-show</span>}
           </>
         )}
       </button>
@@ -2007,18 +2160,25 @@ function CalendarPageInner() {
       )}
 
       {error && <p className="error-text">{error}</p>}
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
         <button type="submit" className="primary">
           {editingId ? "Save changes" : "Save appointment"}
         </button>
-        {editingId && (
+        {editingId && editingStatus === "booked" && (
+          <button type="button" onClick={handleCancelAppointment} style={{ color: "#b35c00" }}>
+            Cancel appointment
+          </button>
+        )}
+        {editingId && editingStatus === "booked" && isEditingStartInPast() && (
+          <button type="button" onClick={handleNoShow} style={{ color: "#b35c00" }}>
+            No show
+          </button>
+        )}
+        {editingId && isAdmin && (
           <button type="button" onClick={handleDelete} style={{ color: "#c0392b" }}>
             Delete appointment
           </button>
         )}
-        <button type="button" onClick={closeForm}>
-          Cancel
-        </button>
       </div>
     </form>
   );
@@ -2067,7 +2227,15 @@ function CalendarPageInner() {
 
         {formOpen && (
           <Modal
-            title={editingId ? "Edit appointment" : "New appointment"}
+            title={
+              !editingId
+                ? "New appointment"
+                : editingStatus === "cancelled"
+                ? "Edit appointment (Cancelled)"
+                : editingStatus === "no_show"
+                ? "Edit appointment (No-show)"
+                : "Edit appointment"
+            }
             onClose={closeForm}
             className="appointment-modal"
           >
@@ -2144,7 +2312,13 @@ function CalendarPageInner() {
         {pinFor && (
           <PinConfirmModal
             onConfirm={(staff) =>
-              pinFor === "save" ? performSave(staff) : performDelete(pendingDeleteScope, staff)
+              pinFor === "save"
+                ? performSave(staff)
+                : pinFor === "delete"
+                ? performDelete(pendingDeleteScope, staff)
+                : pinFor === "cancel"
+                ? performCancel(staff)
+                : performNoShow(staff)
             }
             onCancel={() => setPinFor(null)}
           />
@@ -2450,9 +2624,10 @@ function CalendarPageInner() {
                 eventClassNames={(arg) => {
                   const classes: string[] = [];
                   if (isPastEvent(arg.event.end)) classes.push("fc-event-past");
-                  if ((arg.event.extendedProps as { isBlocked?: boolean }).isBlocked) {
-                    classes.push("fc-event-blocked");
-                  }
+                  const props = arg.event.extendedProps as { isBlocked?: boolean; status?: AppointmentStatus };
+                  if (props.isBlocked) classes.push("fc-event-blocked");
+                  if (props.status === "cancelled") classes.push("fc-event-cancelled");
+                  if (props.status === "no_show") classes.push("fc-event-no-show");
                   return classes;
                 }}
                 height={viewMode === "day" ? "100%" : "auto"}

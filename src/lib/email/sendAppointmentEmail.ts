@@ -4,12 +4,12 @@ import { supabase } from "@/lib/supabaseClient";
 import type { AppointmentEmailDetails } from "@/lib/email/templates";
 
 export type SendAppointmentEmailInput = AppointmentEmailDetails & {
-  kind: "confirmation" | "cancelled" | "moved";
+  kind: "confirmation" | "cancelled" | "moved" | "no_show";
   to: string;
 };
 
-/** Calls the send-appointment-email API route for one of the three
- * "live action" emails (confirmation/cancelled/moved) — the ones triggered
+/** Calls the send-appointment-email API route for one of the "live action"
+ * emails (confirmation/cancelled/moved/no_show) — the ones triggered
  * directly by something staff just did on the Calendar page, as opposed to
  * the scheduled reminder/thank-you jobs. Never throws: a failed email
  * should never block or undo the booking action it's attached to, it's

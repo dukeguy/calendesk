@@ -61,6 +61,11 @@ export type Service = {
   created_at: string;
 };
 
+// 'booked' unless cancelled or marked as a no-show — either of those keeps
+// the row (and its place in the customer's history) rather than deleting
+// it. Only an outright delete (admin-only) removes the record.
+export type AppointmentStatus = "booked" | "cancelled" | "no_show";
+
 export type Appointment = {
   id: string;
   staff_id: string | null;
@@ -68,6 +73,7 @@ export type Appointment = {
   start_time: string;
   end_time: string;
   notes: string | null;
+  status: AppointmentStatus;
   created_at: string;
 };
 
@@ -128,6 +134,7 @@ export type EmailSettings = {
   send_moved: boolean;
   send_reminder: boolean;
   send_thank_you: boolean;
+  send_no_show: boolean;
   updated_at: string;
 };
 

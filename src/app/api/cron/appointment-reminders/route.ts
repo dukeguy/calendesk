@@ -53,6 +53,7 @@ export async function GET(request: Request) {
       "id, start_time, end_time, staff:staff_id(full_name), customers:customer_id(first_name,last_name,email), appointment_services(position, services:service_id(name))"
     )
     .is("reminder_sent_at", null)
+    .eq("status", "booked")
     .gt("start_time", now.toISOString())
     .lte("start_time", cutoff.toISOString());
 

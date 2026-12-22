@@ -220,6 +220,11 @@ const EMAIL_TOGGLE_FIELDS: { key: keyof EmailSettings; label: string; hint: stri
     label: "Post-visit thank-you",
     hint: "Sent automatically, once a day, after an appointment has finished.",
   },
+  {
+    key: "send_no_show",
+    label: "No-show",
+    hint: "Sent when staff mark an appointment as a no-show. Staff are still asked each time before one goes out.",
+  },
 ];
 
 /** On/off switches for each kind of customer email — a single row (id = 1)

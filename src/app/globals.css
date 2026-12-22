@@ -390,6 +390,36 @@ button.primary:disabled {
   background: #d8d8d8;
 }
 
+/* A cancelled appointment or one marked as a no-show — kept on record
+   rather than deleted, but struck through and muted everywhere (Month, Day
+   and the custom Week grid) so it reads as "not actually happening" at a
+   glance, with a small text label spelling out which. */
+.fc-event-cancelled .fc-event-custom-name,
+.fc-event-no-show .fc-event-custom-name {
+  text-decoration: line-through;
+}
+
+.fc-event-cancelled,
+.fc-event-no-show {
+  opacity: 0.6;
+}
+
+.fc-event-status-badge {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.week-grid-event-cancelled,
+.week-grid-event-no-show {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.week-grid-event-status {
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

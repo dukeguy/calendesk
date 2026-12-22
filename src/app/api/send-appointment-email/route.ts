@@ -5,27 +5,28 @@ import {
   cancelledEmail,
   confirmationEmail,
   movedEmail,
+  noShowEmail,
   type AppointmentEmailDetails,
 } from "@/lib/email/templates";
 
 export const runtime = "nodejs";
 
 type Body = AppointmentEmailDetails & {
-  kind: "confirmation" | "cancelled" | "moved";
+  kind: "confirmation" | "cancelled" | "moved" | "no_show";
   to: string;
 };
 
-// Sends one of the three "live action" customer emails — booking
-// confirmation, cancellation, or reschedule — triggered directly from the
-// Calendar page right after the staff member saves/deletes/drags/resizes
-// an appointment. The 24-hour reminder and thank-you emails are separate,
-// scheduled jobs (see src/app/api/cron/*) since they fire on their own
-// timer rather than in response to a staff action.
+// Sends one of the "live action" customer emails — booking confirmation,
+// cancellation, reschedule, or no-show — triggered directly from the
+// Calendar page right after the staff member saves/cancels/marks-no-show/
+// drags/resizes an appointment. The 24-hour reminder and thank-you emails
+// are separate, scheduled jobs (see src/app/api/cron/*) since they fire on
+// their own timer rather than in response to a staff action.
 //
 // All the appointment details are sent in the request body rather than
-// looked up here — the calendar page already has them in memory, and for
-// a cancellation the appointment row is already deleted by the time this
-// is called, so there'd be nothing left to look up anyway.
+// looked up here — the calendar page already has them in memory, and
+// looking them up here would need its own appointment-id round trip for no
+// real benefit.
 export async function POST(request: Request) {
   const user = await requireStaffSession(request);
   if (!user) {
@@ -58,6 +59,8 @@ export async function POST(request: Request) {
       ? cancelledEmail(details)
       : body.kind === "moved"
       ? movedEmail(details)
+      : body.kind === "no_show"
+      ? noShowEmail(details)
       : confirmationEmail(details);
 
   try {

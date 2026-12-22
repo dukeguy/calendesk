@@ -4,7 +4,7 @@ import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import PinConfirmModal from "@/components/PinConfirmModal";
-import { supabase, Customer, Staff, customerFullName } from "@/lib/supabaseClient";
+import { supabase, Customer, Staff, AppointmentStatus, customerFullName } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 import { summarizeServiceNames } from "@/lib/serviceNameSummary";
@@ -17,11 +17,13 @@ type HistoryAppointment = {
   start_time: string;
   staffName: string | null;
   serviceNames: string[];
+  status: AppointmentStatus;
 };
 
 type HistoryRow = {
   id: string;
   start_time: string;
+  status: AppointmentStatus;
   staff: { full_name: string } | null;
   appointment_services: {
     position: number | null;
@@ -38,7 +40,18 @@ function mapHistoryRow(row: HistoryRow): HistoryAppointment {
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
       .map((link) => link.services?.name)
       .filter((name): name is string => !!name),
+    status: row.status,
   };
+}
+
+// A short, plain-language label for a non-"booked" appointment, shown next
+// to it in the history list so cancelled/no-show visits are clearly
+// recorded there (rather than just disappearing or looking like ordinary
+// bookings) — per the "kept on record, not removed" requirement.
+function statusLabel(status: AppointmentStatus): string | null {
+  if (status === "cancelled") return "Cancelled";
+  if (status === "no_show") return "No-show";
+  return null;
 }
 
 function Modal({
@@ -234,7 +247,7 @@ function CustomersPageInner() {
   }
 
   const APPOINTMENT_SELECT =
-    "id, start_time, staff:staff_id(full_name), appointment_services(position, services:service_id(name))";
+    "id, start_time, status, staff:staff_id(full_name), appointment_services(position, services:service_id(name))";
 
   async function openHistory(c: Customer) {
     setHistoryCustomer(c);
@@ -410,7 +423,21 @@ function CustomersPageInner() {
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                       {upcomingAppointments.map((appt) => (
                         <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                          <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
+                          <div style={{ fontWeight: 600 }}>
+                            {formatApptDateTime(appt.start_time)}
+                            {statusLabel(appt.status) && (
+                              <span
+                                style={{
+                                  marginLeft: 8,
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  color: appt.status === "cancelled" ? "#c0392b" : "#b35c00",
+                                }}
+                              >
+                                {statusLabel(appt.status)}
+                              </span>
+                            )}
+                          </div>
                           <div style={{ color: "#666", fontSize: 13 }}>
                             {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
                             {appt.staffName && ` · with ${appt.staffName}`}
@@ -430,7 +457,21 @@ function CustomersPageInner() {
                       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                         {pastAppointments.map((appt) => (
                           <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                            <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
+                            <div style={{ fontWeight: 600 }}>
+                              {formatApptDateTime(appt.start_time)}
+                              {statusLabel(appt.status) && (
+                                <span
+                                  style={{
+                                    marginLeft: 8,
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: appt.status === "cancelled" ? "#c0392b" : "#b35c00",
+                                  }}
+                                >
+                                  {statusLabel(appt.status)}
+                                </span>
+                              )}
+                            </div>
                             <div style={{ color: "#666", fontSize: 13 }}>
                               {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
                               {appt.staffName && ` · with ${appt.staffName}`}
