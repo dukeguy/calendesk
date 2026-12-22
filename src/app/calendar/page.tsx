@@ -28,6 +28,7 @@ import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/categories";
+import { summarizeServiceNames } from "@/lib/serviceNameSummary";
 import {
   DAY_NAMES_SHORT,
   addDays,
@@ -91,6 +92,13 @@ type ServiceRef = {
   category: string | null;
   price: number | null;
 };
+
+// One booked instance of a service on the appointment being created/edited.
+// `id` is a unique per-slot key (not the service's own id — the same
+// service can be booked more than once, so its id alone wouldn't be
+// unique); `serviceId` is the real service id, used for saving and for
+// looking anything up against the services catalog.
+type ServiceSlot = Service & { id: string; serviceId: string };
 
 /** "£12.50" — used for a single service's price and an appointment's total. */
 function formatPrice(amount: number): string {
@@ -558,7 +566,7 @@ function CalendarPageInner() {
 
         return {
           id: row.id,
-          title: [custName, orderedServices.map((s) => s.name).join(", ")]
+          title: [custName, summarizeServiceNames(orderedServices.map((s) => s.name))]
             .filter(Boolean)
             .join(" — "),
           start: row.start_time,
@@ -946,8 +954,12 @@ function CalendarPageInner() {
     openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
   }
 
+  // No "already added" guard — the same service can be booked more than
+  // once on one appointment (e.g. two coats of something, or two people's
+  // worth of the same add-on), so clicking a service that's already in the
+  // list just adds another instance of it rather than being blocked.
   function handleAddService(id: string) {
-    if (!id || serviceIds.includes(id)) return;
+    if (!id) return;
     const next = [...serviceIds, id];
     setServiceIds(next);
     setServiceSearch("");
@@ -962,8 +974,12 @@ function CalendarPageInner() {
 
   // Free drag-to-reorder of this booking's own services — order is specific
   // to this appointment and not tied to category or the Services page order.
-  function handleServicesReorder(newOrder: Service[]) {
-    setServiceIds(newOrder.map((s) => s.id));
+  // Takes ServiceSlot[] (one entry per booked instance, each with its own
+  // unique slotId — see selectedServiceSlots below) rather than Service[],
+  // since the same service can appear more than once; serviceId is what
+  // actually gets saved.
+  function handleServicesReorder(newOrder: ServiceSlot[]) {
+    setServiceIds(newOrder.map((s) => s.serviceId));
   }
 
   function handleStartChange(newStart: string) {
@@ -1092,7 +1108,7 @@ function CalendarPageInner() {
             to: selectedCustomerEmail,
             customerName: selectedCustomerName || "there",
             staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
-            serviceNames: selectedServiceObjects.map((s) => s.name),
+            serviceNames: selectedServiceSlots.map((s) => s.name),
             startTime: payload.start_time,
             endTime: payload.end_time,
             previousStartTime: editingOriginalStart,
@@ -1180,7 +1196,7 @@ function CalendarPageInner() {
         to: selectedCustomerEmail,
         customerName: selectedCustomerName || "there",
         staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
-        serviceNames: selectedServiceObjects.map((s) => s.name),
+        serviceNames: selectedServiceSlots.map((s) => s.name),
         startTime: firstRow.start_time,
         endTime: firstRow.end_time,
         recurrenceNote: recurrenceRule,
@@ -1232,7 +1248,7 @@ function CalendarPageInner() {
       customerEmail: selectedCustomerEmail,
       customerName: selectedCustomerName || "there",
       staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
-      serviceNames: selectedServiceObjects.map((s) => s.name),
+      serviceNames: selectedServiceSlots.map((s) => s.name),
       startTime: start ? new Date(start).toISOString() : "",
       endTime: end ? new Date(end).toISOString() : "",
     };
@@ -1628,7 +1644,9 @@ function CalendarPageInner() {
   }
 
   const totalMinutes = totalDurationFor(serviceIds);
-  const availableToAdd = services.filter((s) => !serviceIds.includes(s.id));
+  // Every service is always "available to add" now — booking the same
+  // service a second time is exactly what this list is for.
+  const availableToAdd = services;
   const trimmedServiceSearch = serviceSearch.trim();
   const searchResults = availableToAdd.filter((s) =>
     s.name.toLowerCase().includes(trimmedServiceSearch.toLowerCase())
@@ -1640,17 +1658,25 @@ function CalendarPageInner() {
   const suggestedServices = trimmedServiceSearch.length === 0 ? availableToAdd.slice(0, 5) : null;
   const groupedSearchResults = groupByCategory(suggestedServices ?? searchResults);
 
-  const selectedServiceObjects = serviceIds
-    .map((id) => services.find((s) => s.id === id))
-    .filter((s): s is Service => Boolean(s));
+  // One entry per booked instance of a service — serviceIds can repeat
+  // (the same service booked twice), so each slot gets its own unique id
+  // (serviceId + its position) distinct from the underlying service's own
+  // id. useDragReorder and the chip list below key everything off that
+  // unique slotId; serviceId is what's actually saved to the database.
+  const selectedServiceSlots: ServiceSlot[] = serviceIds
+    .map((id, i) => {
+      const svc = services.find((s) => s.id === id);
+      return svc ? { ...svc, id: `${id}::${i}`, serviceId: id } : null;
+    })
+    .filter((s): s is ServiceSlot => Boolean(s));
 
   const {
     draggingId: draggingServiceId,
     previewOrder: previewServiceOrder,
     onHandlePointerDown: onServiceHandlePointerDown,
     setRowRef: setServiceRowRef,
-  } = useDragReorder(selectedServiceObjects, handleServicesReorder);
-  const displaySelectedServices = previewServiceOrder ?? selectedServiceObjects;
+  } = useDragReorder(selectedServiceSlots, handleServicesReorder);
+  const displaySelectedServices = previewServiceOrder ?? selectedServiceSlots;
 
   const appointmentForm = (
     <form onSubmit={handleSave}>
@@ -1745,10 +1771,13 @@ function CalendarPageInner() {
         <div className="field" style={{ gridColumn: "1 / -1" }}>
           <label>Services</label>
 
-          {selectedServiceObjects.length > 0 && (
+          {selectedServiceSlots.length > 0 && (
             <div className="service-drag-list" style={{ border: "1px solid #ddd", borderRadius: 6 }}>
               {displaySelectedServices.map((svc) => {
-                const index = serviceIds.indexOf(svc.id);
+                // Looked up by the slot's own unique id, not serviceId —
+                // the same service can appear more than once in this list,
+                // so matching on serviceId would always hit the first one.
+                const index = selectedServiceSlots.findIndex((s) => s.id === svc.id);
                 return (
                   <div
                     key={svc.id}
@@ -1792,7 +1821,7 @@ function CalendarPageInner() {
               })}
             </div>
           )}
-          {selectedServiceObjects.length > 1 && (
+          {selectedServiceSlots.length > 1 && (
             <p style={{ fontSize: 12, color: "#888", marginTop: 4 }}>
               Drag ⠿ to reorder how these show on this booking.
             </p>
@@ -2156,7 +2185,9 @@ function CalendarPageInner() {
                       })}
                     </div>
                     <div style={{ color: "#666", fontSize: 13 }}>
-                      {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                      {appt.serviceNames.length > 0
+                        ? summarizeServiceNames(appt.serviceNames)
+                        : "No services"}
                       {appt.staffName && ` · with ${appt.staffName}`}
                     </div>
                   </div>

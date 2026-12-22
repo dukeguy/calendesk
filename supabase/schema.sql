@@ -72,18 +72,27 @@ create table if not exists appointments (
   -- Each occurrence is its own row — there's no separate "template" row.
   recurrence_id uuid,
   recurrence_rule text,
+  -- Set once the 24-hour reminder / post-visit thank-you email has gone
+  -- out for this appointment, so the scheduled jobs that send them never
+  -- send either one twice.
+  reminder_sent_at timestamptz,
+  thank_you_sent_at timestamptz,
   created_at timestamptz not null default now()
 );
 
 create index if not exists appointments_recurrence_id_idx on appointments (recurrence_id);
 
 -- An appointment can have one or more services booked on it, in a chosen
--- order (position) that's specific to that booking.
+-- order (position) that's specific to that booking. The same service can
+-- be booked more than once on one appointment (two coats of something, or
+-- two people's worth of the same add-on), so it's position — always a
+-- sequential 0, 1, 2... per appointment — that's unique per appointment,
+-- not service_id.
 create table if not exists appointment_services (
   appointment_id uuid not null references appointments (id) on delete cascade,
   service_id uuid not null references services (id) on delete cascade,
   position int not null default 0,
-  primary key (appointment_id, service_id)
+  primary key (appointment_id, position)
 );
 
 -- Row-level security: only authenticated (logged-in staff) users can
@@ -360,6 +369,30 @@ create policy "Admin update access" on app_announcement
   for update using (is_current_user_admin()) with check (is_current_user_admin());
 
 grant select, update on app_announcement to authenticated;
+
+-- Global on/off switches for each kind of customer email, set on the Admin
+-- page. A single row (id pinned to 1), same pattern as app_announcement.
+create table if not exists email_settings (
+  id int primary key default 1,
+  send_confirmation boolean not null default true,
+  send_cancelled boolean not null default true,
+  send_moved boolean not null default true,
+  send_reminder boolean not null default true,
+  send_thank_you boolean not null default true,
+  updated_at timestamptz not null default now(),
+  check (id = 1)
+);
+
+insert into email_settings (id) values (1) on conflict (id) do nothing;
+
+alter table email_settings enable row level security;
+
+create policy "Authenticated read access" on email_settings
+  for select using (auth.role() = 'authenticated' and not is_current_user_blocked());
+create policy "Admin update access" on email_settings
+  for update using (is_current_user_admin()) with check (is_current_user_admin());
+
+grant select, update on email_settings to authenticated;
 
 -- Helpful indexes for calendar queries
 create index if not exists appointments_start_time_idx on appointments (start_time);

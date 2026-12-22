@@ -4,6 +4,8 @@
 // strings (no email-building library) since these are simple, single-column
 // messages — safe to render in virtually any email client.
 
+import { summarizeServiceNames } from "@/lib/serviceNameSummary";
+
 const BUSINESS_NAME = "Perfectly Polished Nails";
 const BUSINESS_PHONE = "01977 702 827";
 const BUSINESS_EMAIL = "admin@perfectlypolishednails.uk";
@@ -45,7 +47,7 @@ function formatTime(iso: string): string {
 }
 
 function serviceList(names: string[]): string {
-  return names.length > 0 ? names.join(", ") : "your appointment";
+  return names.length > 0 ? summarizeServiceNames(names) : "your appointment";
 }
 
 function escapeHtml(value: string): string {

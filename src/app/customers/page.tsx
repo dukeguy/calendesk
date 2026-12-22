@@ -7,6 +7,7 @@ import PinConfirmModal from "@/components/PinConfirmModal";
 import { supabase, Customer, Staff, customerFullName } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
+import { summarizeServiceNames } from "@/lib/serviceNameSummary";
 
 const PAGE_SIZE = 50;
 const PAST_PAGE_SIZE = 20;
@@ -411,7 +412,7 @@ function CustomersPageInner() {
                         <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
                           <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
                           <div style={{ color: "#666", fontSize: 13 }}>
-                            {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                            {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
                             {appt.staffName && ` · with ${appt.staffName}`}
                           </div>
                         </div>
@@ -431,7 +432,7 @@ function CustomersPageInner() {
                           <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
                             <div style={{ fontWeight: 600 }}>{formatApptDateTime(appt.start_time)}</div>
                             <div style={{ color: "#666", fontSize: 13 }}>
-                              {appt.serviceNames.length > 0 ? appt.serviceNames.join(", ") : "No services"}
+                              {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
                               {appt.staffName && ` · with ${appt.staffName}`}
                             </div>
                           </div>
