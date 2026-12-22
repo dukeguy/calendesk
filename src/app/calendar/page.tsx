@@ -470,6 +470,16 @@ function CalendarPageInner() {
     }[]
   >([]);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
+  // A stable, random key per booked instance in serviceIds (same length,
+  // same order, generated once when that instance is added) — independent
+  // of position, unlike serviceIds[i] itself. selectedServiceSlots below
+  // uses these as React/drag-reorder keys instead of the index-based key
+  // it used before, which changed for every row on every reorder (since it
+  // was derived from each item's position) and made React tear down and
+  // remount every row below the change — losing scroll position in the
+  // process. Always kept the same length as serviceIds; see setServiceIds
+  // call sites for where it's updated alongside it.
+  const [serviceKeys, setServiceKeys] = useState<string[]>([]);
   const [serviceSearch, setServiceSearch] = useState("");
   // Only show the suggestions/search-results dropdown while the services
   // field actually has focus — not as soon as the form opens. The blur is
@@ -763,6 +773,7 @@ function CalendarPageInner() {
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds([]);
+    setServiceKeys([]);
     setServiceSearch("");
     setStart("");
     setEnd("");
@@ -820,6 +831,7 @@ function CalendarPageInner() {
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
+    setServiceKeys((props.serviceIds ?? []).map(() => crypto.randomUUID()));
     setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
     setEnd(ev.end ? toLocalInputValue(ev.end) : "");
@@ -962,6 +974,7 @@ function CalendarPageInner() {
     if (!id) return;
     const next = [...serviceIds, id];
     setServiceIds(next);
+    setServiceKeys((keys) => [...keys, crypto.randomUUID()]);
     setServiceSearch("");
     recomputeEnd(next, start);
   }
@@ -969,6 +982,7 @@ function CalendarPageInner() {
   function handleRemoveService(index: number) {
     const next = serviceIds.filter((_, i) => i !== index);
     setServiceIds(next);
+    setServiceKeys((keys) => keys.filter((_, i) => i !== index));
     recomputeEnd(next, start);
   }
 
@@ -980,6 +994,7 @@ function CalendarPageInner() {
   // actually gets saved.
   function handleServicesReorder(newOrder: ServiceSlot[]) {
     setServiceIds(newOrder.map((s) => s.serviceId));
+    setServiceKeys(newOrder.map((s) => s.id));
   }
 
   function handleStartChange(newStart: string) {
@@ -1666,7 +1681,11 @@ function CalendarPageInner() {
   const selectedServiceSlots: ServiceSlot[] = serviceIds
     .map((id, i) => {
       const svc = services.find((s) => s.id === id);
-      return svc ? { ...svc, id: `${id}::${i}`, serviceId: id } : null;
+      // Falls back to an index-based key only if serviceKeys has somehow
+      // fallen out of sync with serviceIds (it shouldn't — every call site
+      // that changes one changes the other) — better than crashing.
+      const key = serviceKeys[i] ?? `${id}::${i}`;
+      return svc ? { ...svc, id: key, serviceId: id } : null;
     })
     .filter((s): s is ServiceSlot => Boolean(s));
 
