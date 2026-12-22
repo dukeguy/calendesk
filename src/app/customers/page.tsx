@@ -118,6 +118,12 @@ function CustomersPageInner() {
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // No-show/cancellation counts for the customers currently on screen, keyed
+  // by customer id — used to show a badge next to each name so a
+  // problem-booking pattern is visible without opening their full history.
+  const [issueCounts, setIssueCounts] = useState<
+    Record<string, { cancelled: number; noShow: number }>
+  >({});
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -210,8 +216,72 @@ function CustomersPageInner() {
     else {
       setCustomers(data ?? []);
       setTotalCount(count ?? 0);
+      await loadIssueCounts((data ?? []).map((c) => c.id));
     }
     setLoading(false);
+  }
+
+  // Counts how many cancelled/no-show appointments each of the given
+  // customers has on record (any date — a cancellation can be for a future
+  // appointment too), for the no-show/cancellation badge next to their name.
+  async function loadIssueCounts(customerIds: string[]) {
+    if (customerIds.length === 0) {
+      setIssueCounts({});
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("appointments")
+      .select("customer_id, status")
+      .in("customer_id", customerIds)
+      .in("status", ["cancelled", "no_show"]);
+
+    if (error || !data) return;
+
+    const counts: Record<string, { cancelled: number; noShow: number }> = {};
+    for (const row of data as { customer_id: string; status: AppointmentStatus }[]) {
+      const entry = counts[row.customer_id] ?? { cancelled: 0, noShow: 0 };
+      if (row.status === "cancelled") entry.cancelled += 1;
+      else if (row.status === "no_show") entry.noShow += 1;
+      counts[row.customer_id] = entry;
+    }
+    setIssueCounts(counts);
+  }
+
+  // A small pill showing a customer's cancelled/no-show count, or nothing if
+  // they have none. Amber when they have any no-shows (missed with no
+  // warning — the more disruptive of the two), red when it's cancellations
+  // only. Hover text gives the breakdown.
+  function renderIssueBadge(customerId: string) {
+    const counts = issueCounts[customerId];
+    if (!counts || (counts.cancelled === 0 && counts.noShow === 0)) return null;
+
+    const parts: string[] = [];
+    if (counts.noShow > 0) parts.push(`${counts.noShow} no-show${counts.noShow === 1 ? "" : "s"}`);
+    if (counts.cancelled > 0) parts.push(`${counts.cancelled} cancelled`);
+
+    return (
+      <span
+        title={parts.join(" · ")}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          minWidth: 18,
+          height: 18,
+          padding: "0 5px",
+          marginLeft: 8,
+          borderRadius: 9,
+          fontSize: 11,
+          fontWeight: 700,
+          color: "#fff",
+          background: counts.noShow > 0 ? "#b35c00" : "#c0392b",
+          verticalAlign: "middle",
+        }}
+      >
+        {counts.cancelled + counts.noShow}
+      </span>
+    );
   }
 
   useEffect(() => {
@@ -751,6 +821,7 @@ function CustomersPageInner() {
                           >
                             {customerFullName(c)}
                           </button>
+                          {renderIssueBadge(c.id)}
                         </td>
                         <td>{c.email}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{c.phone}</td>
