@@ -44,6 +44,18 @@ export function useDragReorder<T extends { id: string }>(
   const grabOffsetRef = useRef(0); // pointer's distance from the row's top edge, at grab time
   const lastPointerYRef = useRef(0);
 
+  // Every reorder re-render moves real DOM nodes around (React reconciles
+  // the new array order by physically repositioning the keyed elements),
+  // and when that happens inside a scrollable container — a modal's
+  // scrollable body, say — browsers' built-in "scroll anchoring" can decide
+  // the content above the viewport shifted and nudge that container's
+  // scrollTop to compensate, which is what was yanking the view back up
+  // after a drag. This records where the nearest scrollable ancestor (or
+  // the window itself) was scrolled to right as the drag starts, and the
+  // layout effect below pins it back there after every reorder-triggered
+  // re-render, mid-drag and at the final drop alike.
+  const scrollAnchorRef = useRef<{ container: HTMLElement | null; top: number } | null>(null);
+
   function setRowRef(id: string, el: HTMLElement | null) {
     if (el) rowRefs.current.set(id, el);
     else rowRefs.current.delete(id);
@@ -53,6 +65,26 @@ export function useDragReorder<T extends { id: string }>(
     const map = new Map<string, DOMRect>();
     rowRefs.current.forEach((el, id) => map.set(id, el.getBoundingClientRect()));
     return map;
+  }
+
+  // Walks up from the dragged row to find the nearest ancestor that's
+  // actually scrolling its own content (e.g. a modal's `.modal-box`, which
+  // has a fixed height and `overflow-y: auto`). Returns null to mean "the
+  // row isn't inside a scrolling container — it's the window/page itself
+  // that might scroll".
+  function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+    let node = el?.parentElement ?? null;
+    while (node && node !== document.body) {
+      const style = window.getComputedStyle(node);
+      if (
+        (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        node.scrollHeight > node.clientHeight
+      ) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
   }
 
   // Keeps the dragged row's on-screen position glued to the pointer, by
@@ -75,27 +107,36 @@ export function useDragReorder<T extends { id: string }>(
   // natural flow position has shifted too.
   useLayoutEffect(() => {
     const draggedId = draggedIdRef.current;
-    if (!draggedId) return;
+    if (draggedId) {
+      const prevRects = prevRectsRef.current;
+      if (prevRects) {
+        rowRefs.current.forEach((el, id) => {
+          if (id === draggedId) return;
+          const before = prevRects.get(id);
+          if (!before) return;
+          const after = el.getBoundingClientRect();
+          const dy = before.top - after.top;
+          if (Math.abs(dy) > 0.5) {
+            el.style.transform = `translateY(${dy}px)`;
+            el.getBoundingClientRect(); // force the browser to register that starting position
+            requestAnimationFrame(() => {
+              el.style.transform = "";
+            });
+          }
+        });
+      }
 
-    const prevRects = prevRectsRef.current;
-    if (prevRects) {
-      rowRefs.current.forEach((el, id) => {
-        if (id === draggedId) return;
-        const before = prevRects.get(id);
-        if (!before) return;
-        const after = el.getBoundingClientRect();
-        const dy = before.top - after.top;
-        if (Math.abs(dy) > 0.5) {
-          el.style.transform = `translateY(${dy}px)`;
-          el.getBoundingClientRect(); // force the browser to register that starting position
-          requestAnimationFrame(() => {
-            el.style.transform = "";
-          });
-        }
-      });
+      repositionDraggedRow(draggedId, lastPointerYRef.current);
     }
 
-    repositionDraggedRow(draggedId, lastPointerYRef.current);
+    // Independent of the FLIP animation above, and still run on the final
+    // commit (previewOrder -> null) where draggedId is already cleared:
+    // pin the scroll container back to where it was when the drag began.
+    const anchor = scrollAnchorRef.current;
+    if (anchor) {
+      if (anchor.container) anchor.container.scrollTop = anchor.top;
+      else window.scrollTo(window.scrollX, anchor.top);
+    }
   }, [previewOrder]);
 
   function onHandlePointerDown(e: ReactPointerEvent<HTMLElement>, id: string) {
@@ -116,6 +157,12 @@ export function useDragReorder<T extends { id: string }>(
     grabOffsetRef.current = rowEl ? e.clientY - rowEl.getBoundingClientRect().top : 0;
     lastPointerYRef.current = e.clientY;
     draggedIdRef.current = id;
+
+    const scrollParent = findScrollParent(rowEl ?? null);
+    scrollAnchorRef.current = {
+      container: scrollParent,
+      top: scrollParent ? scrollParent.scrollTop : window.scrollY,
+    };
 
     let working = items;
     setDraggingId(id);
