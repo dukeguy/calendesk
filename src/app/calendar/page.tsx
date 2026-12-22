@@ -312,12 +312,27 @@ function CalendarPageInner() {
     updated_at: "",
   });
   const [error, setError] = useState<string | null>(null);
-  // Set to "save", "delete", "cancel" or "no_show" while a kiosk device is
-  // waiting on a PIN to confirm whichever of those actions was just
-  // requested.
-  const [pinFor, setPinFor] = useState<"save" | "delete" | "cancel" | "no_show" | "mark_booked" | null>(
-    null
-  );
+  // Set to whichever kind of action a kiosk device is waiting on a PIN to
+  // confirm. On a kiosk there's no personal login, so every write — right
+  // down to dragging an appointment to a new slot or blocking out time —
+  // has to be confirmed by a real staff member's PIN before it's saved.
+  const [pinFor, setPinFor] = useState<
+    | "save"
+    | "delete"
+    | "cancel"
+    | "no_show"
+    | "mark_booked"
+    | "drag"
+    | "resize"
+    | "block_save"
+    | "block_delete"
+    | null
+  >(null);
+  // Stashed drag/resize info while a kiosk PIN is pending — needed either to
+  // commit the write once confirmed, or to call .revert() and snap the event
+  // back to where it was if the PIN prompt is cancelled.
+  const [pendingDropInfo, setPendingDropInfo] = useState<EventDropArg | null>(null);
+  const [pendingResizeInfo, setPendingResizeInfo] = useState<EventResizeDoneArg | null>(null);
 
   // Zoom level (grid minutes per slot) and the current month/week/day view,
   // remembered per browser. Rendering of the calendar is held back (via
@@ -1019,7 +1034,7 @@ function CalendarPageInner() {
     setBlockFormOpen(true);
   }
 
-  async function handleBlockSave(e: FormEvent) {
+  function handleBlockSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -1031,6 +1046,19 @@ function CalendarPageInner() {
       setError("End time must be after the start time.");
       return;
     }
+
+    // A kiosk device has no personal login — a real staff member must
+    // confirm this with their own PIN before it's saved.
+    if (isKiosk) {
+      setPinFor("block_save");
+      return;
+    }
+
+    performBlockSave();
+  }
+
+  async function performBlockSave(confirmedBy?: Staff) {
+    setPinFor(null);
 
     const payload = {
       staff_id: blockStaffId || null,
@@ -1048,18 +1076,46 @@ function CalendarPageInner() {
       return;
     }
 
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: editingBlockId ? "blocked_time_update" : "blocked_time_create",
+        recordId: editingBlockId ?? null,
+      });
+    }
+
     closeBlockForm();
     loadBlockedTimes();
   }
 
-  async function handleBlockDelete() {
+  function handleBlockDelete() {
     if (!editingBlockId) return;
     if (!confirm("Remove this blocked time?")) return;
+
+    if (isKiosk) {
+      setPinFor("block_delete");
+      return;
+    }
+
+    performBlockDelete();
+  }
+
+  async function performBlockDelete(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingBlockId) return;
 
     const { error } = await supabase.from("blocked_times").delete().eq("id", editingBlockId);
     if (error) {
       setError(error.message);
       return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: "blocked_time_delete",
+        recordId: editingBlockId,
+      });
     }
 
     closeBlockForm();
@@ -1801,6 +1857,27 @@ function CalendarPageInner() {
       return;
     }
 
+    // A kiosk device has no personal login — a real staff member must
+    // confirm this move with their own PIN before it's saved. Hang on to
+    // dropInfo so the PIN modal can either commit the write or, if it's
+    // cancelled, revert the event back to where it was dragged from.
+    if (isKiosk) {
+      setPendingDropInfo(dropInfo);
+      setPinFor("drag");
+      return;
+    }
+
+    await performEventDrop(dropInfo);
+  }
+
+  async function performEventDrop(dropInfo: EventDropArg, confirmedBy?: Staff) {
+    setPinFor(null);
+    setPendingDropInfo(null);
+
+    const { event } = dropInfo;
+    const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+    const actor = confirmedBy ?? loggedInStaff;
+
     const { error } = props.isBlocked
       ? await supabase
           .from("blocked_times")
@@ -1814,7 +1891,7 @@ function CalendarPageInner() {
           .update({
             start_time: event.start?.toISOString(),
             end_time: event.end?.toISOString(),
-            rescheduled_by: loggedInStaff?.id ?? null,
+            rescheduled_by: actor?.id ?? null,
             rescheduled_at: new Date().toISOString(),
           })
           .eq("id", event.id);
@@ -1823,6 +1900,14 @@ function CalendarPageInner() {
       setError(error.message);
       dropInfo.revert();
       return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: props.isBlocked ? "blocked_time_move" : "appointment_reschedule_drag",
+        recordId: (props.isBlocked ? props.blockedId : event.id) ?? null,
+      });
     }
 
     if (props.isBlocked) {
@@ -1847,6 +1932,24 @@ function CalendarPageInner() {
       return;
     }
 
+    // Same kiosk PIN gating as the drag handler above.
+    if (isKiosk) {
+      setPendingResizeInfo(resizeInfo);
+      setPinFor("resize");
+      return;
+    }
+
+    await performEventResize(resizeInfo);
+  }
+
+  async function performEventResize(resizeInfo: EventResizeDoneArg, confirmedBy?: Staff) {
+    setPinFor(null);
+    setPendingResizeInfo(null);
+
+    const { event } = resizeInfo;
+    const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+    const actor = confirmedBy ?? loggedInStaff;
+
     const { error } = props.isBlocked
       ? await supabase
           .from("blocked_times")
@@ -1860,7 +1963,7 @@ function CalendarPageInner() {
           .update({
             start_time: event.start?.toISOString(),
             end_time: event.end?.toISOString(),
-            rescheduled_by: loggedInStaff?.id ?? null,
+            rescheduled_by: actor?.id ?? null,
             rescheduled_at: new Date().toISOString(),
           })
           .eq("id", event.id);
@@ -1869,6 +1972,14 @@ function CalendarPageInner() {
       setError(error.message);
       resizeInfo.revert();
       return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: props.isBlocked ? "blocked_time_resize" : "appointment_reschedule_resize",
+        recordId: (props.isBlocked ? props.blockedId : event.id) ?? null,
+      });
     }
 
     if (props.isBlocked) {
@@ -2652,18 +2763,28 @@ function CalendarPageInner() {
 
         {pinFor && (
           <PinConfirmModal
-            onConfirm={(staff) =>
-              pinFor === "save"
-                ? performSave(pendingEditScope, staff)
-                : pinFor === "delete"
-                ? performDelete(pendingDeleteScope, staff)
-                : pinFor === "cancel"
-                ? performCancel(pendingCancelScope, staff)
-                : pinFor === "no_show"
-                ? performNoShow(staff)
-                : performMarkBooked(staff)
-            }
-            onCancel={() => setPinFor(null)}
+            onConfirm={(staff) => {
+              if (pinFor === "save") return void performSave(pendingEditScope, staff);
+              if (pinFor === "delete") return void performDelete(pendingDeleteScope, staff);
+              if (pinFor === "cancel") return void performCancel(pendingCancelScope, staff);
+              if (pinFor === "no_show") return void performNoShow(staff);
+              if (pinFor === "mark_booked") return void performMarkBooked(staff);
+              if (pinFor === "drag")
+                return void (pendingDropInfo && performEventDrop(pendingDropInfo, staff));
+              if (pinFor === "resize")
+                return void (pendingResizeInfo && performEventResize(pendingResizeInfo, staff));
+              if (pinFor === "block_save") return void performBlockSave(staff);
+              return void performBlockDelete(staff);
+            }}
+            onCancel={() => {
+              // Dragging/resizing already moved the event in the UI before
+              // the PIN prompt appeared — cancelling must snap it back.
+              if (pinFor === "drag") pendingDropInfo?.revert();
+              if (pinFor === "resize") pendingResizeInfo?.revert();
+              setPinFor(null);
+              setPendingDropInfo(null);
+              setPendingResizeInfo(null);
+            }}
           />
         )}
 
