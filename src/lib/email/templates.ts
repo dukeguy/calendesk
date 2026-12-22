@@ -182,6 +182,7 @@ export function movedEmail(d: AppointmentEmailDetails): { subject: string; html:
   if (d.previousStartTime) rows.push(["Was", escapeHtml(formatDateTime(d.previousStartTime))]);
   rows.push(["Now", `<strong>${escapeHtml(formatDateTime(d.startTime))}</strong>`]);
   if (d.staffName) rows.push(["With", escapeHtml(d.staffName)]);
+  if (d.recurrenceNote) rows.push(["Note", escapeHtml(d.recurrenceNote)]);
 
   const html = layout(
     "Your appointment has been rescheduled",

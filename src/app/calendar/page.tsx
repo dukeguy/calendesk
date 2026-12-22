@@ -171,6 +171,12 @@ function isWithinInclusive(date: Date, start: Date, endExclusive: Date): boolean
 
 type RepeatFrequency = "weekly" | "biweekly" | "every3" | "every4" | "monthly";
 
+// "one": just the occurrence being edited/cancelled. "following": that
+// occurrence plus every later one in the same repeating series (identified
+// by start_time >= the occurrence's original start_time) — never anything
+// that's already in the past.
+type RecurrenceScope = "one" | "following";
+
 const REPEAT_OPTIONS: { value: RepeatFrequency; label: string }[] = [
   { value: "weekly", label: "Weekly" },
   { value: "biweekly", label: "Every 2 weeks" },
@@ -507,9 +513,11 @@ function CalendarPageInner() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
-  // Repeat options — only used when creating a NEW appointment. An existing
-  // appointment's recurrence is fixed once it's created; editingRecurrence*
-  // just reflects whether the one being edited is part of a series.
+  // Repeat options — only used when creating a NEW appointment. A series's
+  // frequency/count is fixed once it's created (there's no editing the
+  // repeat pattern itself); editingRecurrence* just reflects whether the
+  // occurrence being edited is part of one, so saving/cancelling it can
+  // offer to apply the same change to its later occurrences too.
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatFrequency, setRepeatFrequency] = useState<RepeatFrequency>("weekly");
   const [repeatEndMode, setRepeatEndMode] = useState<"count" | "noEnd">("count");
@@ -521,6 +529,16 @@ function CalendarPageInner() {
   // just this occurrence or the whole series, instead of a plain confirm().
   const [deleteChoiceOpen, setDeleteChoiceOpen] = useState(false);
   const [pendingDeleteScope, setPendingDeleteScope] = useState<"one" | "series">("one");
+
+  // Saving or cancelling an occurrence that's part of a series asks the
+  // same way: just this one, or this one plus every later occurrence in
+  // the series (each later occurrence keeps its own date — only the
+  // time-of-day, staff and services carry across for "following"; already-
+  // past occurrences are never touched).
+  const [editScopeOpen, setEditScopeOpen] = useState(false);
+  const [cancelScopeOpen, setCancelScopeOpen] = useState(false);
+  const [pendingEditScope, setPendingEditScope] = useState<RecurrenceScope>("one");
+  const [pendingCancelScope, setPendingCancelScope] = useState<RecurrenceScope>("one");
 
   // Blocked-time form state — a separate, much simpler modal from the
   // appointment one above: just who (optional), when, and a free-text label
@@ -1107,6 +1125,29 @@ function CalendarPageInner() {
       return;
     }
 
+    // Editing an occurrence that's part of a repeating series — ask
+    // whether this new time/staff/services should apply to just this
+    // occurrence or to it and every later one in the series too.
+    if (editingId && editingRecurrenceId) {
+      setEditScopeOpen(true);
+      return;
+    }
+
+    proceedWithSave("one");
+  }
+
+  function chooseEditScope(scope: RecurrenceScope) {
+    setEditScopeOpen(false);
+    const confirmText =
+      scope === "following"
+        ? "Apply these changes to this appointment and every later appointment in the series? Each one keeps its own date — only the time of day, staff and services update. Appointments that have already passed are left alone."
+        : "Save changes to just this appointment? The rest of the series will be left alone.";
+    if (!confirm(confirmText)) return;
+    proceedWithSave(scope);
+  }
+
+  function proceedWithSave(scope: RecurrenceScope) {
+    setPendingEditScope(scope);
     // A kiosk device has no personal login — a real staff member must
     // confirm this save with their own PIN before it happens.
     if (isKiosk) {
@@ -1114,43 +1155,113 @@ function CalendarPageInner() {
       return;
     }
 
-    performSave();
+    performSave(scope);
   }
 
-  async function performSave(confirmedBy?: Staff) {
+  async function performSave(scope: RecurrenceScope, confirmedBy?: Staff) {
     setPinFor(null);
 
-    // Editing an existing appointment — always just this one row, even if
-    // it's part of a repeating series (its recurrence_id/rule are untouched).
+    // Editing an existing appointment.
     if (editingId) {
-      const payload = {
-        staff_id: staffId || null,
-        customer_id: customerId || null,
-        start_time: new Date(start).toISOString(),
-        end_time: new Date(end).toISOString(),
-      };
+      const newStart = new Date(start);
+      const newEnd = new Date(end);
+      const durationMs = newEnd.getTime() - newStart.getTime();
 
-      const { error } = await supabase.from("appointments").update(payload).eq("id", editingId);
-      if (error) {
-        setError(error.message);
-        return;
+      // Which rows this save touches: just this one, or this one plus
+      // every later occurrence in the same series (never anything that's
+      // already in the past).
+      let targetIds = [editingId];
+      if (scope === "following" && editingRecurrenceId && editingOriginalStart) {
+        const { data: laterRows, error: laterError } = await supabase
+          .from("appointments")
+          .select("id")
+          .eq("recurrence_id", editingRecurrenceId)
+          .gte("start_time", editingOriginalStart);
+        if (laterError) {
+          setError(laterError.message);
+          return;
+        }
+        const ids = (laterRows ?? []).map((r) => r.id as string);
+        targetIds = ids.includes(editingId) ? ids : [...ids, editingId];
       }
-      // Replace the existing service links with the current list + order.
+
+      if (targetIds.length > 1) {
+        // Staff and customer are the same for every targeted row. Start/end
+        // can't be bulk-set the same way though — each later occurrence
+        // keeps its own date, only taking on the newly-edited time-of-day
+        // and duration — so those are fetched and updated row by row.
+        const { error: bulkError } = await supabase
+          .from("appointments")
+          .update({ staff_id: staffId || null, customer_id: customerId || null })
+          .in("id", targetIds);
+        if (bulkError) {
+          setError(bulkError.message);
+          return;
+        }
+
+        const { data: rowsToReschedule, error: rowsError } = await supabase
+          .from("appointments")
+          .select("id, start_time")
+          .in("id", targetIds);
+        if (rowsError) {
+          setError(rowsError.message);
+          return;
+        }
+        const rescheduleResults = await Promise.all(
+          (rowsToReschedule ?? []).map((row) => {
+            const occDate = new Date(row.start_time as string);
+            const occStart = new Date(occDate);
+            occStart.setHours(
+              newStart.getHours(),
+              newStart.getMinutes(),
+              newStart.getSeconds(),
+              newStart.getMilliseconds()
+            );
+            const occEnd = new Date(occStart.getTime() + durationMs);
+            return supabase
+              .from("appointments")
+              .update({ start_time: occStart.toISOString(), end_time: occEnd.toISOString() })
+              .eq("id", row.id);
+          })
+        );
+        const rescheduleError = rescheduleResults.find((r) => r.error)?.error;
+        if (rescheduleError) {
+          setError(rescheduleError.message);
+          return;
+        }
+      } else {
+        const payload = {
+          staff_id: staffId || null,
+          customer_id: customerId || null,
+          start_time: newStart.toISOString(),
+          end_time: newEnd.toISOString(),
+        };
+        const { error } = await supabase.from("appointments").update(payload).eq("id", editingId);
+        if (error) {
+          setError(error.message);
+          return;
+        }
+      }
+
+      // Replace the existing service links (for every targeted row) with
+      // the current list + order.
       const { error: delError } = await supabase
         .from("appointment_services")
         .delete()
-        .eq("appointment_id", editingId);
+        .in("appointment_id", targetIds);
       if (delError) {
         setError(delError.message);
         return;
       }
       if (serviceIds.length > 0) {
         const { error: linkError } = await supabase.from("appointment_services").insert(
-          serviceIds.map((service_id, position) => ({
-            appointment_id: editingId,
-            service_id,
-            position,
-          }))
+          targetIds.flatMap((appointment_id) =>
+            serviceIds.map((service_id, position) => ({
+              appointment_id,
+              service_id,
+              position,
+            }))
+          )
         );
         if (linkError) {
           setError(linkError.message);
@@ -1161,7 +1272,7 @@ function CalendarPageInner() {
       if (confirmedBy) {
         await logKioskAction({
           staffId: confirmedBy.id,
-          action: "appointment_update",
+          action: targetIds.length > 1 ? "appointment_update_following" : "appointment_update",
           recordId: editingId,
         });
       }
@@ -1170,8 +1281,12 @@ function CalendarPageInner() {
       // changed — not for every tweak (e.g. swapping which services are
       // booked, or reassigning staff, doesn't need a "rescheduled" email).
       const timeChanged =
-        payload.start_time !== editingOriginalStart || payload.end_time !== editingOriginalEnd;
+        newStart.toISOString() !== editingOriginalStart || newEnd.toISOString() !== editingOriginalEnd;
       if (timeChanged && selectedCustomerEmail && emailSettings.send_moved) {
+        const recurrenceNote =
+          targetIds.length > 1
+            ? "This new time also applies to every later appointment in the series — each keeps its own date."
+            : null;
         if (confirm(`Email ${selectedCustomerName || "the customer"} about this time change?`)) {
           sendAppointmentEmail({
             kind: "moved",
@@ -1179,9 +1294,10 @@ function CalendarPageInner() {
             customerName: selectedCustomerName || "there",
             staffName: staff.find((s) => s.id === staffId)?.full_name ?? null,
             serviceNames: selectedServiceSlots.map((s) => s.name),
-            startTime: payload.start_time,
-            endTime: payload.end_time,
+            startTime: newStart.toISOString(),
+            endTime: newEnd.toISOString(),
             previousStartTime: editingOriginalStart,
+            recurrenceNote,
           });
         }
       }
@@ -1371,15 +1487,34 @@ function CalendarPageInner() {
 
   function handleCancelAppointment() {
     if (!editingId) return;
+    if (editingRecurrenceId) {
+      setCancelScopeOpen(true);
+      return;
+    }
     if (!confirm("Cancel this appointment? It'll stay on record as cancelled.")) return;
+    proceedWithCancel("one");
+  }
+
+  function chooseCancelScope(scope: RecurrenceScope) {
+    setCancelScopeOpen(false);
+    const confirmText =
+      scope === "following"
+        ? "Cancel this appointment and every later appointment in the series? They'll stay on record as cancelled. Appointments that have already passed are left alone."
+        : "Cancel this appointment? It'll stay on record as cancelled. The rest of the series will be left alone.";
+    if (!confirm(confirmText)) return;
+    proceedWithCancel(scope);
+  }
+
+  function proceedWithCancel(scope: RecurrenceScope) {
+    setPendingCancelScope(scope);
     if (isKiosk) {
       setPinFor("cancel");
       return;
     }
-    performCancel();
+    performCancel(scope);
   }
 
-  async function performCancel(confirmedBy?: Staff) {
+  async function performCancel(scope: RecurrenceScope, confirmedBy?: Staff) {
     setPinFor(null);
     if (!editingId) return;
 
@@ -1392,10 +1527,14 @@ function CalendarPageInner() {
       endTime: end ? new Date(end).toISOString() : "",
     };
 
-    const { error } = await supabase
-      .from("appointments")
-      .update({ status: "cancelled" })
-      .eq("id", editingId);
+    const bulk = scope === "following" && editingRecurrenceId && editingOriginalStart;
+    const { error } = bulk
+      ? await supabase
+          .from("appointments")
+          .update({ status: "cancelled" })
+          .eq("recurrence_id", editingRecurrenceId)
+          .gte("start_time", editingOriginalStart)
+      : await supabase.from("appointments").update({ status: "cancelled" }).eq("id", editingId);
 
     if (error) {
       setError(error.message);
@@ -1403,11 +1542,18 @@ function CalendarPageInner() {
     }
 
     if (confirmedBy) {
-      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_cancel", recordId: editingId });
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: bulk ? "appointment_cancel_following" : "appointment_cancel",
+        recordId: editingId,
+      });
     }
 
     if (details.customerEmail && details.startTime && emailSettings.send_cancelled) {
-      if (confirm(`Email ${details.customerName} that this appointment was cancelled?`)) {
+      const prompt = bulk
+        ? `Email ${details.customerName} that this and their later appointments were cancelled?`
+        : `Email ${details.customerName} that this appointment was cancelled?`;
+      if (confirm(prompt)) {
         sendAppointmentEmail({
           kind: "cancelled",
           to: details.customerEmail,
@@ -1416,7 +1562,9 @@ function CalendarPageInner() {
           serviceNames: details.serviceNames,
           startTime: details.startTime,
           endTime: details.endTime,
-          recurrenceNote: null,
+          recurrenceNote: bulk
+            ? "This cancels this appointment and every later appointment in the repeating series."
+            : null,
         });
       }
     }
@@ -2105,8 +2253,8 @@ function CalendarPageInner() {
         editingRecurrenceId && (
           <p style={{ fontSize: 13, color: "#666", marginTop: 10 }}>
             🔁 Part of a repeating appointment
-            {editingRecurrenceLabel ? ` (${editingRecurrenceLabel})` : ""}. Changes here only affect
-            this occurrence.
+            {editingRecurrenceLabel ? ` (${editingRecurrenceLabel})` : ""}. Saving or cancelling will
+            ask whether to apply it to just this occurrence or to this and every later one too.
           </p>
         )
       ) : (
@@ -2343,11 +2491,11 @@ function CalendarPageInner() {
           <PinConfirmModal
             onConfirm={(staff) =>
               pinFor === "save"
-                ? performSave(staff)
+                ? performSave(pendingEditScope, staff)
                 : pinFor === "delete"
                 ? performDelete(pendingDeleteScope, staff)
                 : pinFor === "cancel"
-                ? performCancel(staff)
+                ? performCancel(pendingCancelScope, staff)
                 : performNoShow(staff)
             }
             onCancel={() => setPinFor(null)}
@@ -2376,6 +2524,58 @@ function CalendarPageInner() {
                 Cancel
               </button>
             </div>
+          </Modal>
+        )}
+
+        {editScopeOpen && (
+          <Modal title="Save repeating appointment" onClose={() => setEditScopeOpen(false)}>
+            <p style={{ color: "#444" }}>
+              This appointment is part of a repeating series
+              {editingRecurrenceLabel ? ` (${editingRecurrenceLabel})` : ""}. Apply these changes to:
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+              <button type="button" className="primary" onClick={() => chooseEditScope("one")}>
+                Just this appointment
+              </button>
+              <button type="button" onClick={() => chooseEditScope("following")}>
+                This and every later appointment in the series
+              </button>
+              <button type="button" onClick={() => setEditScopeOpen(false)}>
+                Cancel
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: "#888", marginTop: 10 }}>
+              Each later appointment keeps its own date — only the time of day, staff and services
+              carry across. Appointments that have already passed are never changed.
+            </p>
+          </Modal>
+        )}
+
+        {cancelScopeOpen && (
+          <Modal title="Cancel repeating appointment" onClose={() => setCancelScopeOpen(false)}>
+            <p style={{ color: "#444" }}>
+              This appointment is part of a repeating series
+              {editingRecurrenceLabel ? ` (${editingRecurrenceLabel})` : ""}. What would you like to
+              cancel?
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+              <button type="button" className="primary" onClick={() => chooseCancelScope("one")}>
+                Just this appointment
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseCancelScope("following")}
+                style={{ color: "#b35c00" }}
+              >
+                This and every later appointment in the series
+              </button>
+              <button type="button" onClick={() => setCancelScopeOpen(false)}>
+                Cancel
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: "#888", marginTop: 10 }}>
+              Appointments that have already passed are never touched.
+            </p>
           </Modal>
         )}
 
