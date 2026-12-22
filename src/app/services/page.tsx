@@ -165,7 +165,18 @@ function ServicesPageInner() {
       return;
     }
 
-    load();
+    // Apply the new positions to local state instead of calling load(): a
+    // full reload flips `loading` back to true, which swaps this whole page
+    // out for a one-line "Loading…" card and back again — collapsing the
+    // page's height for a moment and, with it, the browser's scroll
+    // position, which is what was yanking the view back to the top after
+    // every reorder. The positions we just wrote are exactly what the
+    // server now holds, so there's nothing a refetch would tell us that we
+    // don't already know.
+    const positionById = new Map(group.map((s, index) => [s.id, index]));
+    setServices((prev) =>
+      prev.map((s) => (positionById.has(s.id) ? { ...s, position: positionById.get(s.id)! } : s))
+    );
   }
 
   const groupedCanonical = groupByCategory(services);

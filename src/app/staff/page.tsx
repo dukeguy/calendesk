@@ -145,7 +145,19 @@ function StaffPageInner() {
       return;
     }
 
-    load();
+    // Apply the new order to local state instead of calling load(): a full
+    // reload flips `loading` back to true, which swaps this whole page out
+    // for a one-line "Loading…" card and back again — collapsing the
+    // page's height for a moment and, with it, the browser's scroll
+    // position, which is what was yanking the view back to the top after
+    // every reorder. The positions we just wrote are exactly what the
+    // server now holds, so there's nothing a refetch would tell us that we
+    // don't already know. Unlike the Services page, nothing here re-sorts
+    // `staff` by `.position` before rendering — the array's own order IS
+    // the display order — so this sets state to the dragged order itself
+    // (with matching position numbers), not just patched position fields
+    // on the old order.
+    setStaff(newOrder.map((s, index) => ({ ...s, position: index })));
   }
 
   function startEditUserId(s: Staff) {
