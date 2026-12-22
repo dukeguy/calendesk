@@ -315,7 +315,9 @@ function CalendarPageInner() {
   // Set to "save", "delete", "cancel" or "no_show" while a kiosk device is
   // waiting on a PIN to confirm whichever of those actions was just
   // requested.
-  const [pinFor, setPinFor] = useState<"save" | "delete" | "cancel" | "no_show" | null>(null);
+  const [pinFor, setPinFor] = useState<"save" | "delete" | "cancel" | "no_show" | "mark_booked" | null>(
+    null
+  );
 
   // Zoom level (grid minutes per slot) and the current month/week/day view,
   // remembered per browser. Rendering of the calendar is held back (via
@@ -1701,6 +1703,47 @@ function CalendarPageInner() {
     loadAppointments();
   }
 
+  function handleMarkBooked() {
+    if (!editingId) return;
+    if (!confirm("Mark this appointment as booked again?")) return;
+    if (isKiosk) {
+      setPinFor("mark_booked");
+      return;
+    }
+    performMarkBooked();
+  }
+
+  async function performMarkBooked(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
+
+    const actor = confirmedBy ?? loggedInStaff;
+    const { error } = await supabase
+      .from("appointments")
+      .update({
+        status: "booked",
+        status_changed_by: actor?.id ?? null,
+        status_changed_at: new Date().toISOString(),
+      })
+      .eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: "appointment_restore_booked",
+        recordId: editingId,
+      });
+    }
+
+    closeForm();
+    loadAppointments();
+  }
+
   // Shared by drag (handleEventDrop) and resize (handleEventResize) below —
   // both change an appointment's start/end the same "moved" way, just via
   // a different FullCalendar gesture.
@@ -1745,6 +1788,19 @@ function CalendarPageInner() {
   async function handleEventDrop(dropInfo: EventDropArg) {
     const { event } = dropInfo;
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+
+    // Dragging is easy to do by accident (or to misjudge by a few minutes),
+    // and it writes straight to the database with no further "Save" step —
+    // so confirm the new slot before committing it, and put the event back
+    // where it was if the move isn't wanted after all.
+    const confirmMessage = props.isBlocked
+      ? `Move this blocked time to ${event.start ? formatAuditDateTime(event.start.toISOString()) : "this new time"}?`
+      : `Reschedule this appointment to ${event.start ? formatAuditDateTime(event.start.toISOString()) : "this new time"}?`;
+    if (!confirm(confirmMessage)) {
+      dropInfo.revert();
+      return;
+    }
+
     const { error } = props.isBlocked
       ? await supabase
           .from("blocked_times")
@@ -1779,6 +1835,18 @@ function CalendarPageInner() {
   async function handleEventResize(resizeInfo: EventResizeDoneArg) {
     const { event } = resizeInfo;
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
+
+    // Same reasoning as the drag handler above: resizing commits straight to
+    // the database, so confirm the new length/time before saving it, and
+    // snap back to the original size if it's not wanted.
+    const confirmMessage = props.isBlocked
+      ? `Resize this blocked time? It will now run until ${event.end ? formatAuditDateTime(event.end.toISOString()) : "the new end time"}.`
+      : `Reschedule this appointment? It will now run until ${event.end ? formatAuditDateTime(event.end.toISOString()) : "the new end time"}.`;
+    if (!confirm(confirmMessage)) {
+      resizeInfo.revert();
+      return;
+    }
+
     const { error } = props.isBlocked
       ? await supabase
           .from("blocked_times")
@@ -2432,6 +2500,11 @@ function CalendarPageInner() {
         <button type="submit" className="primary">
           {editingId ? "Save changes" : "Save appointment"}
         </button>
+        {editingId && editingStatus !== "booked" && (
+          <button type="button" onClick={handleMarkBooked} style={{ color: "#2e7d32" }}>
+            Mark booked
+          </button>
+        )}
         {editingId && editingStatus === "booked" && (
           <button type="button" onClick={handleCancelAppointment} style={{ color: "#b35c00" }}>
             Cancel appointment
@@ -2586,7 +2659,9 @@ function CalendarPageInner() {
                 ? performDelete(pendingDeleteScope, staff)
                 : pinFor === "cancel"
                 ? performCancel(pendingCancelScope, staff)
-                : performNoShow(staff)
+                : pinFor === "no_show"
+                ? performNoShow(staff)
+                : performMarkBooked(staff)
             }
             onCancel={() => setPinFor(null)}
           />
