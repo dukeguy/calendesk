@@ -4,44 +4,72 @@ import { useEffect, useState, FormEvent, ReactNode } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import PinConfirmModal from "@/components/PinConfirmModal";
-import { supabase, Customer, Staff, AppointmentStatus, customerFullName } from "@/lib/supabaseClient";
+import {
+  supabase,
+  Customer,
+  Staff,
+  AppointmentStatus,
+  EmailSettings,
+  customerFullName,
+} from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
+import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { summarizeServiceNames } from "@/lib/serviceNameSummary";
 
 const PAGE_SIZE = 50;
 const PAST_PAGE_SIZE = 20;
 
+type HistoryService = { name: string; price: number | null };
+
 type HistoryAppointment = {
   id: string;
   start_time: string;
+  end_time: string;
+  notes: string | null;
   staffName: string | null;
-  serviceNames: string[];
+  services: HistoryService[];
+  totalPrice: number | null;
   status: AppointmentStatus;
 };
 
 type HistoryRow = {
   id: string;
   start_time: string;
+  end_time: string;
+  notes: string | null;
   status: AppointmentStatus;
   staff: { full_name: string } | null;
   appointment_services: {
     position: number | null;
-    services: { name: string } | null;
+    services: { name: string; price: number | null } | null;
   }[];
 };
 
 function mapHistoryRow(row: HistoryRow): HistoryAppointment {
+  const services = [...(row.appointment_services ?? [])]
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .map((link) => link.services)
+    .filter((s): s is HistoryService => !!s);
+  const totalPrice = services.some((s) => s.price != null)
+    ? services.reduce((sum, s) => sum + (s.price ?? 0), 0)
+    : null;
+
   return {
     id: row.id,
     start_time: row.start_time,
+    end_time: row.end_time,
+    notes: row.notes,
     staffName: row.staff?.full_name ?? null,
-    serviceNames: [...(row.appointment_services ?? [])]
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-      .map((link) => link.services?.name)
-      .filter((name): name is string => !!name),
+    services,
+    totalPrice,
     status: row.status,
   };
+}
+
+/** "£12.50" — used for an appointment's total price. */
+function formatPrice(amount: number): string {
+  return `£${amount.toFixed(2)}`;
 }
 
 // A short, plain-language label for a non-"booked" appointment, shown next
@@ -105,6 +133,29 @@ function CustomersPageInner() {
   const [pastOffset, setPastOffset] = useState(0);
   const [pastHasMore, setPastHasMore] = useState(true);
   const [pastLoadingMore, setPastLoadingMore] = useState(false);
+  // Which kinds of customer email are switched on — read once so a status
+  // change made from here can offer the same cancelled/no-show email the
+  // Calendar page offers. null while still loading; treated as "off" until
+  // it arrives so we never offer an email based on a guess.
+  const [emailSettings, setEmailSettings] = useState<EmailSettings | null>(null);
+  // Set while a kiosk device is waiting on a PIN to confirm a status change
+  // or delete made from the appointment history list below.
+  const [apptPinAction, setApptPinAction] = useState<
+    | { type: "status"; appt: HistoryAppointment; newStatus: AppointmentStatus }
+    | { type: "delete"; appt: HistoryAppointment }
+    | null
+  >(null);
+
+  useEffect(() => {
+    supabase
+      .from("email_settings")
+      .select("*")
+      .eq("id", 1)
+      .single()
+      .then(({ data }) => {
+        if (data) setEmailSettings(data as EmailSettings);
+      });
+  }, []);
 
   // Debounce the search box so we're not re-querying on every keystroke, and
   // jump back to page 1 whenever the search term actually changes.
@@ -247,7 +298,7 @@ function CustomersPageInner() {
   }
 
   const APPOINTMENT_SELECT =
-    "id, start_time, status, staff:staff_id(full_name), appointment_services(position, services:service_id(name))";
+    "id, start_time, end_time, notes, status, staff:staff_id(full_name), appointment_services(position, services:service_id(name,price))";
 
   async function openHistory(c: Customer) {
     setHistoryCustomer(c);
@@ -321,6 +372,199 @@ function CustomersPageInner() {
   function closeHistory() {
     setHistoryOpen(false);
     setHistoryCustomer(null);
+  }
+
+  function isApptPast(appt: HistoryAppointment): boolean {
+    return new Date(appt.start_time).getTime() < Date.now();
+  }
+
+  // Patches just the status field on whichever list (upcoming or past)
+  // currently holds this appointment, rather than re-fetching the whole
+  // history — a full reload would briefly swap the list out for a loading
+  // state and isn't needed anyway, since this is exactly what the server
+  // now holds.
+  function applyStatusLocally(apptId: string, newStatus: AppointmentStatus) {
+    setUpcomingAppointments((prev) =>
+      prev.map((a) => (a.id === apptId ? { ...a, status: newStatus } : a))
+    );
+    setPastAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, status: newStatus } : a)));
+  }
+
+  function requestStatusChange(appt: HistoryAppointment, newStatus: AppointmentStatus) {
+    const label = newStatus === "booked" ? "booked" : newStatus === "cancelled" ? "cancelled" : "a no-show";
+    if (!confirm(`Mark this appointment as ${label}?`)) return;
+    if (isKiosk) {
+      setApptPinAction({ type: "status", appt, newStatus });
+      return;
+    }
+    performStatusChange(appt, newStatus);
+  }
+
+  async function performStatusChange(appt: HistoryAppointment, newStatus: AppointmentStatus, confirmedBy?: Staff) {
+    setApptPinAction(null);
+
+    const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", appt.id);
+    if (error) {
+      setHistoryError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action:
+          newStatus === "cancelled"
+            ? "appointment_cancel"
+            : newStatus === "no_show"
+            ? "appointment_no_show"
+            : "appointment_restore_booked",
+        recordId: appt.id,
+      });
+    }
+
+    applyStatusLocally(appt.id, newStatus);
+
+    const sendsForStatus =
+      newStatus === "cancelled"
+        ? emailSettings?.send_cancelled
+        : newStatus === "no_show"
+        ? emailSettings?.send_no_show
+        : false; // no email for reverting back to "booked" — nothing to tell the customer
+
+    if (historyCustomer?.email && sendsForStatus) {
+      const customerName = customerFullName(historyCustomer) || "there";
+      const verb = newStatus === "cancelled" ? "cancelled" : "marked as a no-show";
+      if (confirm(`Email ${customerName} that this appointment was ${verb}?`)) {
+        sendAppointmentEmail({
+          kind: newStatus === "cancelled" ? "cancelled" : "no_show",
+          to: historyCustomer.email,
+          customerName,
+          staffName: appt.staffName,
+          serviceNames: appt.services.map((s) => s.name),
+          startTime: new Date(appt.start_time).toISOString(),
+          endTime: new Date(appt.end_time).toISOString(),
+          recurrenceNote: null,
+        });
+      }
+    }
+  }
+
+  function requestDeleteAppointment(appt: HistoryAppointment) {
+    if (!confirm("Delete this appointment? This can't be undone.")) return;
+    if (isKiosk) {
+      setApptPinAction({ type: "delete", appt });
+      return;
+    }
+    performDeleteAppointment(appt);
+  }
+
+  async function performDeleteAppointment(appt: HistoryAppointment, confirmedBy?: Staff) {
+    setApptPinAction(null);
+
+    const { error } = await supabase.from("appointments").delete().eq("id", appt.id);
+    if (error) {
+      setHistoryError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_delete", recordId: appt.id });
+    }
+
+    if (historyCustomer?.email && emailSettings?.send_cancelled) {
+      const customerName = customerFullName(historyCustomer) || "there";
+      if (confirm(`Email ${customerName} that this appointment was cancelled?`)) {
+        sendAppointmentEmail({
+          kind: "cancelled",
+          to: historyCustomer.email,
+          customerName,
+          staffName: appt.staffName,
+          serviceNames: appt.services.map((s) => s.name),
+          startTime: new Date(appt.start_time).toISOString(),
+          endTime: new Date(appt.end_time).toISOString(),
+          recurrenceNote: null,
+        });
+      }
+    }
+
+    setUpcomingAppointments((prev) => prev.filter((a) => a.id !== appt.id));
+    setPastAppointments((prev) => prev.filter((a) => a.id !== appt.id));
+  }
+
+  // One appointment row in the history list, with its detail and actions —
+  // a plain function (not a component) called from both the Upcoming and
+  // Past .map() calls below, so there's one copy of the markup but no risk
+  // of React treating it as a remounting component on every render.
+  function renderApptRow(appt: HistoryAppointment) {
+    return (
+      <div key={appt.id} style={{ border: "1px solid #eee", borderRadius: 6, padding: "8px 10px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ fontWeight: 600 }}>
+              {formatApptDateTime(appt.start_time)}
+              {statusLabel(appt.status) && (
+                <span
+                  style={{
+                    marginLeft: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: appt.status === "cancelled" ? "#c0392b" : "#b35c00",
+                  }}
+                >
+                  {statusLabel(appt.status)}
+                </span>
+              )}
+            </div>
+            <div style={{ color: "#666", fontSize: 13 }}>
+              {appt.services.length > 0
+                ? summarizeServiceNames(appt.services.map((s) => s.name))
+                : "No services"}
+              {appt.staffName && ` · with ${appt.staffName}`}
+              {appt.totalPrice != null && ` · ${formatPrice(appt.totalPrice)}`}
+            </div>
+            {appt.notes && (
+              <div style={{ color: "#888", fontSize: 12, marginTop: 4, fontStyle: "italic" }}>
+                {appt.notes}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {appt.status !== "booked" && (
+              <button type="button" onClick={() => requestStatusChange(appt, "booked")}>
+                Mark booked
+              </button>
+            )}
+            {appt.status !== "cancelled" && (
+              <button
+                type="button"
+                onClick={() => requestStatusChange(appt, "cancelled")}
+                style={{ color: "#b35c00" }}
+              >
+                Cancel
+              </button>
+            )}
+            {appt.status !== "no_show" && isApptPast(appt) && (
+              <button
+                type="button"
+                onClick={() => requestStatusChange(appt, "no_show")}
+                style={{ color: "#b35c00" }}
+              >
+                No show
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => requestDeleteAppointment(appt)}
+                style={{ color: "#c0392b" }}
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   function formatApptDateTime(iso: string): string {
@@ -404,6 +648,17 @@ function CustomersPageInner() {
           />
         )}
 
+        {apptPinAction && (
+          <PinConfirmModal
+            onConfirm={(staff) =>
+              apptPinAction.type === "status"
+                ? performStatusChange(apptPinAction.appt, apptPinAction.newStatus, staff)
+                : performDeleteAppointment(apptPinAction.appt, staff)
+            }
+            onCancel={() => setApptPinAction(null)}
+          />
+        )}
+
         {historyOpen && historyCustomer && (
           <Modal
             title={`Appointment history — ${customerFullName(historyCustomer)}`}
@@ -421,29 +676,7 @@ function CustomersPageInner() {
                     <p style={{ color: "#888", margin: 0 }}>No upcoming appointments.</p>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {upcomingAppointments.map((appt) => (
-                        <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                          <div style={{ fontWeight: 600 }}>
-                            {formatApptDateTime(appt.start_time)}
-                            {statusLabel(appt.status) && (
-                              <span
-                                style={{
-                                  marginLeft: 8,
-                                  fontSize: 12,
-                                  fontWeight: 600,
-                                  color: appt.status === "cancelled" ? "#c0392b" : "#b35c00",
-                                }}
-                              >
-                                {statusLabel(appt.status)}
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ color: "#666", fontSize: 13 }}>
-                            {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
-                            {appt.staffName && ` · with ${appt.staffName}`}
-                          </div>
-                        </div>
-                      ))}
+                      {upcomingAppointments.map(renderApptRow)}
                     </div>
                   )}
                 </div>
@@ -455,29 +688,7 @@ function CustomersPageInner() {
                   ) : (
                     <>
                       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {pastAppointments.map((appt) => (
-                          <div key={appt.id} style={{ borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                            <div style={{ fontWeight: 600 }}>
-                              {formatApptDateTime(appt.start_time)}
-                              {statusLabel(appt.status) && (
-                                <span
-                                  style={{
-                                    marginLeft: 8,
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    color: appt.status === "cancelled" ? "#c0392b" : "#b35c00",
-                                  }}
-                                >
-                                  {statusLabel(appt.status)}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ color: "#666", fontSize: 13 }}>
-                              {appt.serviceNames.length > 0 ? summarizeServiceNames(appt.serviceNames) : "No services"}
-                              {appt.staffName && ` · with ${appt.staffName}`}
-                            </div>
-                          </div>
-                        ))}
+                        {pastAppointments.map(renderApptRow)}
                       </div>
                       {pastHasMore && (
                         <button
