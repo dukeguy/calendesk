@@ -32,6 +32,12 @@ type HistoryAppointment = {
   services: HistoryService[];
   totalPrice: number | null;
   status: AppointmentStatus;
+  // Who cancelled/marked-no-show this appointment and when (only meaningful
+  // while status isn't "booked"), and who last rescheduled its date/time.
+  statusChangedByName: string | null;
+  statusChangedAt: string | null;
+  rescheduledByName: string | null;
+  rescheduledAt: string | null;
 };
 
 type HistoryRow = {
@@ -41,6 +47,10 @@ type HistoryRow = {
   notes: string | null;
   status: AppointmentStatus;
   staff: { full_name: string } | null;
+  status_changed_at: string | null;
+  status_changed_staff: { full_name: string } | null;
+  rescheduled_at: string | null;
+  rescheduled_staff: { full_name: string } | null;
   appointment_services: {
     position: number | null;
     services: { name: string; price: number | null } | null;
@@ -65,6 +75,10 @@ function mapHistoryRow(row: HistoryRow): HistoryAppointment {
     services,
     totalPrice,
     status: row.status,
+    statusChangedByName: row.status_changed_staff?.full_name ?? null,
+    statusChangedAt: row.status_changed_at,
+    rescheduledByName: row.rescheduled_staff?.full_name ?? null,
+    rescheduledAt: row.rescheduled_at,
   };
 }
 
@@ -109,7 +123,9 @@ function Modal({
 
 function CustomersPageInner() {
   const router = useRouter();
-  const { isAdmin, isKiosk } = useCurrentStaff();
+  // Renamed on destructure — needed for non-kiosk "who did this" attribution
+  // on cancel/no-show changes, alongside the existing isAdmin/isKiosk flags.
+  const { isAdmin, isKiosk, staff: loggedInStaff } = useCurrentStaff();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(0);
@@ -370,7 +386,7 @@ function CustomersPageInner() {
   }
 
   const APPOINTMENT_SELECT =
-    "id, start_time, end_time, notes, status, staff:staff_id(full_name), appointment_services(position, services:service_id(name,price))";
+    "id, start_time, end_time, notes, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), appointment_services(position, services:service_id(name,price))";
 
   async function openHistory(c: Customer) {
     setHistoryCustomer(c);
@@ -455,11 +471,15 @@ function CustomersPageInner() {
   // history — a full reload would briefly swap the list out for a loading
   // state and isn't needed anyway, since this is exactly what the server
   // now holds.
-  function applyStatusLocally(apptId: string, newStatus: AppointmentStatus) {
-    setUpcomingAppointments((prev) =>
-      prev.map((a) => (a.id === apptId ? { ...a, status: newStatus } : a))
-    );
-    setPastAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, status: newStatus } : a)));
+  function applyStatusLocally(
+    apptId: string,
+    newStatus: AppointmentStatus,
+    changedByName: string | null,
+    changedAt: string
+  ) {
+    const patch = { status: newStatus, statusChangedByName: changedByName, statusChangedAt: changedAt };
+    setUpcomingAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, ...patch } : a)));
+    setPastAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, ...patch } : a)));
   }
 
   function requestStatusChange(appt: HistoryAppointment, newStatus: AppointmentStatus) {
@@ -475,7 +495,15 @@ function CustomersPageInner() {
   async function performStatusChange(appt: HistoryAppointment, newStatus: AppointmentStatus, confirmedBy?: Staff) {
     setApptPinAction(null);
 
-    const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", appt.id);
+    // Whoever is actually confirming this — the kiosk PIN holder if it came
+    // through that flow, otherwise whichever staff member is logged in.
+    const actor = confirmedBy ?? loggedInStaff;
+    const changedAt = new Date().toISOString();
+
+    const { error } = await supabase
+      .from("appointments")
+      .update({ status: newStatus, status_changed_by: actor?.id ?? null, status_changed_at: changedAt })
+      .eq("id", appt.id);
     if (error) {
       setHistoryError(error.message);
       return;
@@ -494,7 +522,7 @@ function CustomersPageInner() {
       });
     }
 
-    applyStatusLocally(appt.id, newStatus);
+    applyStatusLocally(appt.id, newStatus, actor?.full_name ?? null, changedAt);
 
     const sendsForStatus =
       newStatus === "cancelled"
@@ -609,6 +637,19 @@ function CustomersPageInner() {
             {appt.notes && (
               <div style={{ color: "#888", fontSize: 12, marginTop: 4, fontStyle: "italic" }}>
                 {appt.notes}
+              </div>
+            )}
+            {appt.status !== "booked" && appt.statusChangedAt && (
+              <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>
+                {appt.status === "cancelled" ? "Cancelled" : "Marked as a no-show"} by{" "}
+                {appt.statusChangedByName ?? "someone no longer on staff"} on{" "}
+                {formatApptDateTime(appt.statusChangedAt)}
+              </div>
+            )}
+            {appt.rescheduledAt && (
+              <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>
+                Last rescheduled by {appt.rescheduledByName ?? "someone no longer on staff"} on{" "}
+                {formatApptDateTime(appt.rescheduledAt)}
               </div>
             )}
           </div>

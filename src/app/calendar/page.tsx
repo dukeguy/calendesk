@@ -118,6 +118,16 @@ type AppointmentRow = {
   recurrence_rule: string | null;
   status: AppointmentStatus;
   staff: { full_name: string } | null;
+  // Who cancelled/marked-no-show this appointment and when — set whenever
+  // its status last changed away from "booked" (see performCancel /
+  // performNoShow / the Customers page's status-change flow).
+  status_changed_at: string | null;
+  status_changed_staff: { full_name: string } | null;
+  // Who last changed this appointment's date/time and when — set by any
+  // reschedule: editing the time in the form, or dragging/resizing it on
+  // the calendar.
+  rescheduled_at: string | null;
+  rescheduled_staff: { full_name: string } | null;
   customers: {
     first_name: string;
     last_name: string | null;
@@ -141,6 +151,16 @@ function toLocalInputValue(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
     date.getHours()
   )}:${pad(date.getMinutes())}`;
+}
+
+/** "22 Dec 2026 at 14:58" — used for the cancelled/no-show/rescheduled-by audit lines. */
+function formatAuditDateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  })} at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** Date-only "YYYY-MM-DD" (local, not UTC) for an <input type="date">. */
@@ -269,7 +289,9 @@ function Modal({
 
 function CalendarPageInner() {
   const router = useRouter();
-  const { isKiosk, isAdmin } = useCurrentStaff();
+  // Renamed on destructure — `staff` elsewhere on this page is the full
+  // staff list (for the Staff dropdown etc.), not the logged-in person.
+  const { isKiosk, isAdmin, staff: loggedInStaff } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -461,6 +483,13 @@ function CalendarPageInner() {
   // once an existing one is opened for editing. Drives which of the
   // Cancel/No-show/Delete buttons show.
   const [editingStatus, setEditingStatus] = useState<AppointmentStatus>("booked");
+  // Who cancelled/marked-no-show this appointment (and when), and who last
+  // rescheduled it (and when) — shown read-only in the edit form so staff
+  // can see who did it, kiosk PIN confirmations included.
+  const [editingStatusChangedByName, setEditingStatusChangedByName] = useState<string | null>(null);
+  const [editingStatusChangedAt, setEditingStatusChangedAt] = useState<string | null>(null);
+  const [editingRescheduledByName, setEditingRescheduledByName] = useState<string | null>(null);
+  const [editingRescheduledAt, setEditingRescheduledAt] = useState<string | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
@@ -571,7 +600,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
       );
 
     if (error) {
@@ -641,6 +670,10 @@ function CalendarPageInner() {
             recurrenceId: row.recurrence_id,
             recurrenceRule: row.recurrence_rule,
             status: row.status,
+            statusChangedAt: row.status_changed_at,
+            statusChangedByName: row.status_changed_staff?.full_name ?? null,
+            rescheduledAt: row.rescheduled_at,
+            rescheduledByName: row.rescheduled_staff?.full_name ?? null,
           },
         };
       })
@@ -834,6 +867,10 @@ function CalendarPageInner() {
   function resetForm() {
     setEditingId(null);
     setEditingStatus("booked");
+    setEditingStatusChangedByName(null);
+    setEditingStatusChangedAt(null);
+    setEditingRescheduledByName(null);
+    setEditingRescheduledAt(null);
     setStaffId("");
     setCustomerId("");
     setSelectedCustomerName("");
@@ -892,10 +929,18 @@ function CalendarPageInner() {
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
       status?: AppointmentStatus;
+      statusChangedAt?: string | null;
+      statusChangedByName?: string | null;
+      rescheduledAt?: string | null;
+      rescheduledByName?: string | null;
     };
 
     setEditingId(ev.id);
     setEditingStatus(props.status ?? "booked");
+    setEditingStatusChangedByName(props.statusChangedByName ?? null);
+    setEditingStatusChangedAt(props.statusChangedAt ?? null);
+    setEditingRescheduledByName(props.rescheduledByName ?? null);
+    setEditingRescheduledAt(props.rescheduledAt ?? null);
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setSelectedCustomerName(props.customerName ?? "");
@@ -1167,6 +1212,16 @@ function CalendarPageInner() {
       const newEnd = new Date(end);
       const durationMs = newEnd.getTime() - newStart.getTime();
 
+      // Only a genuine date/time change counts as a reschedule — swapping
+      // staff or services on the same slot doesn't get a "rescheduled by"
+      // stamp (or the "moved" email further down).
+      const timeChanged =
+        newStart.toISOString() !== editingOriginalStart || newEnd.toISOString() !== editingOriginalEnd;
+      const actor = confirmedBy ?? loggedInStaff;
+      const rescheduleStampFields = timeChanged
+        ? { rescheduled_by: actor?.id ?? null, rescheduled_at: new Date().toISOString() }
+        : {};
+
       // Which rows this save touches: just this one, or this one plus
       // every later occurrence in the same series (never anything that's
       // already in the past).
@@ -1220,7 +1275,11 @@ function CalendarPageInner() {
             const occEnd = new Date(occStart.getTime() + durationMs);
             return supabase
               .from("appointments")
-              .update({ start_time: occStart.toISOString(), end_time: occEnd.toISOString() })
+              .update({
+                start_time: occStart.toISOString(),
+                end_time: occEnd.toISOString(),
+                ...rescheduleStampFields,
+              })
               .eq("id", row.id);
           })
         );
@@ -1235,6 +1294,7 @@ function CalendarPageInner() {
           customer_id: customerId || null,
           start_time: newStart.toISOString(),
           end_time: newEnd.toISOString(),
+          ...rescheduleStampFields,
         };
         const { error } = await supabase.from("appointments").update(payload).eq("id", editingId);
         if (error) {
@@ -1280,8 +1340,6 @@ function CalendarPageInner() {
       // Only offer to email about this edit when the date/time actually
       // changed — not for every tweak (e.g. swapping which services are
       // booked, or reassigning staff, doesn't need a "rescheduled" email).
-      const timeChanged =
-        newStart.toISOString() !== editingOriginalStart || newEnd.toISOString() !== editingOriginalEnd;
       if (timeChanged && selectedCustomerEmail && emailSettings.send_moved) {
         const recurrenceNote =
           targetIds.length > 1
@@ -1527,14 +1585,23 @@ function CalendarPageInner() {
       endTime: end ? new Date(end).toISOString() : "",
     };
 
+    // Whoever is actually confirming this — the kiosk PIN holder if it came
+    // through that flow, otherwise whichever staff member is logged in.
+    const actor = confirmedBy ?? loggedInStaff;
+    const statusChangePayload = {
+      status: "cancelled" as const,
+      status_changed_by: actor?.id ?? null,
+      status_changed_at: new Date().toISOString(),
+    };
+
     const bulk = scope === "following" && editingRecurrenceId && editingOriginalStart;
     const { error } = bulk
       ? await supabase
           .from("appointments")
-          .update({ status: "cancelled" })
+          .update(statusChangePayload)
           .eq("recurrence_id", editingRecurrenceId)
           .gte("start_time", editingOriginalStart)
-      : await supabase.from("appointments").update({ status: "cancelled" }).eq("id", editingId);
+      : await supabase.from("appointments").update(statusChangePayload).eq("id", editingId);
 
     if (error) {
       setError(error.message);
@@ -1596,9 +1663,14 @@ function CalendarPageInner() {
       endTime: end ? new Date(end).toISOString() : "",
     };
 
+    const actor = confirmedBy ?? loggedInStaff;
     const { error } = await supabase
       .from("appointments")
-      .update({ status: "no_show" })
+      .update({
+        status: "no_show",
+        status_changed_by: actor?.id ?? null,
+        status_changed_at: new Date().toISOString(),
+      })
       .eq("id", editingId);
 
     if (error) {
@@ -1686,6 +1758,8 @@ function CalendarPageInner() {
           .update({
             start_time: event.start?.toISOString(),
             end_time: event.end?.toISOString(),
+            rescheduled_by: loggedInStaff?.id ?? null,
+            rescheduled_at: new Date().toISOString(),
           })
           .eq("id", event.id);
 
@@ -1718,6 +1792,8 @@ function CalendarPageInner() {
           .update({
             start_time: event.start?.toISOString(),
             end_time: event.end?.toISOString(),
+            rescheduled_by: loggedInStaff?.id ?? null,
+            rescheduled_at: new Date().toISOString(),
           })
           .eq("id", event.id);
 
@@ -2248,6 +2324,20 @@ function CalendarPageInner() {
           <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />
         </div>
       </div>
+
+      {editingId && editingStatus !== "booked" && editingStatusChangedAt && (
+        <p style={{ fontSize: 13, color: "#888", marginTop: 10, marginBottom: 0 }}>
+          {editingStatus === "cancelled" ? "Cancelled" : "Marked as a no-show"} by{" "}
+          {editingStatusChangedByName ?? "someone no longer on staff"} on{" "}
+          {formatAuditDateTime(editingStatusChangedAt)}
+        </p>
+      )}
+      {editingId && editingRescheduledAt && (
+        <p style={{ fontSize: 13, color: "#888", marginTop: 4, marginBottom: 0 }}>
+          Last rescheduled by {editingRescheduledByName ?? "someone no longer on staff"} on{" "}
+          {formatAuditDateTime(editingRescheduledAt)}
+        </p>
+      )}
 
       {editingId ? (
         editingRecurrenceId && (
