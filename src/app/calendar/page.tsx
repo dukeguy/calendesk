@@ -1841,6 +1841,15 @@ function CalendarPageInner() {
   // A blocked time's FullCalendar event id is "blocked-<uuid>" (not the
   // blocked_times row's own id — see blockedTimeEvents), so dragging/resizing
   // one needs to target the right table and the right id.
+  // In Day view, each column is a staff member's resource, so this reads the
+  // staff member (if any) an event currently sits under — null for the
+  // "unassigned" column or for a view with no resource columns at all
+  // (Month view). Shared by the drag confirm message and the actual save.
+  function resourceStaffId(ev: { getResources: () => { id: string }[] }): string | null {
+    const id = ev.getResources()[0]?.id;
+    return id && id !== "unassigned" ? id : null;
+  }
+
   async function handleEventDrop(dropInfo: EventDropArg) {
     const { event } = dropInfo;
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
@@ -1848,10 +1857,20 @@ function CalendarPageInner() {
     // Dragging is easy to do by accident (or to misjudge by a few minutes),
     // and it writes straight to the database with no further "Save" step —
     // so confirm the new slot before committing it, and put the event back
-    // where it was if the move isn't wanted after all.
+    // where it was if the move isn't wanted after all. A drag across staff
+    // columns (in Day view) is a reassignment, which can happen with or
+    // without the time also changing — say so either way.
+    const oldStaffId = resourceStaffId(dropInfo.oldEvent);
+    const newStaffId = resourceStaffId(event);
+    const newStaffName = newStaffId ? staff.find((s) => s.id === newStaffId)?.full_name ?? "this staff member" : "unassigned";
+    const timeText = event.start ? formatAuditDateTime(event.start.toISOString()) : "this new time";
     const confirmMessage = props.isBlocked
-      ? `Move this blocked time to ${event.start ? formatAuditDateTime(event.start.toISOString()) : "this new time"}?`
-      : `Reschedule this appointment to ${event.start ? formatAuditDateTime(event.start.toISOString()) : "this new time"}?`;
+      ? oldStaffId !== newStaffId
+        ? `Move this blocked time to ${newStaffName} at ${timeText}?`
+        : `Move this blocked time to ${timeText}?`
+      : oldStaffId !== newStaffId
+      ? `Reassign this appointment to ${newStaffName}, at ${timeText}?`
+      : `Reschedule this appointment to ${timeText}?`;
     if (!confirm(confirmMessage)) {
       dropInfo.revert();
       return;
@@ -1878,12 +1897,21 @@ function CalendarPageInner() {
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
     const actor = confirmedBy ?? loggedInStaff;
 
+    // Compare the resource before/after the drop (rather than trusting the
+    // time to have changed) so a same-time drag across staff columns still
+    // saves the new staff; Month view has no resource columns, so this is
+    // always a no-op there.
+    const oldStaffId = resourceStaffId(dropInfo.oldEvent);
+    const newStaffId = resourceStaffId(event);
+    const staffChanged = oldStaffId !== newStaffId;
+
     const { error } = props.isBlocked
       ? await supabase
           .from("blocked_times")
           .update({
             start_time: event.start?.toISOString(),
             end_time: event.end?.toISOString(),
+            ...(staffChanged ? { staff_id: newStaffId } : {}),
           })
           .eq("id", props.blockedId)
       : await supabase
@@ -1893,6 +1921,7 @@ function CalendarPageInner() {
             end_time: event.end?.toISOString(),
             rescheduled_by: actor?.id ?? null,
             rescheduled_at: new Date().toISOString(),
+            ...(staffChanged ? { staff_id: newStaffId } : {}),
           })
           .eq("id", event.id);
 
@@ -1914,6 +1943,9 @@ function CalendarPageInner() {
       loadBlockedTimes();
     } else {
       maybeEmailAboutMove(event, dropInfo.oldEvent);
+      // Refresh so extendedProps (staffName etc.) reflect the reassignment
+      // instead of staying stale until the next unrelated reload.
+      if (staffChanged) loadAppointments();
     }
   }
 
