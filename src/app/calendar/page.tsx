@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, FormEvent, TouchEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useDragReorder } from "@/lib/useDragReorder";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -261,6 +262,7 @@ function Modal({
 }
 
 function CalendarPageInner() {
+  const router = useRouter();
   const { isKiosk, isAdmin } = useCurrentStaff();
   const [events, setEvents] = useState<EventInput[]>([]);
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([]);
@@ -720,6 +722,34 @@ function CalendarPageInner() {
     loadAppointments();
     loadBlockedTimes();
   }, []);
+
+  // Deep link from the Customers page: "?appt=<id>" jumps the calendar to
+  // that appointment's date and opens its edit form, as if it had just been
+  // clicked here. `events` only gets populated once loadAppointments()'s
+  // fetch resolves, so this keeps checking as `events` changes until the
+  // appointment shows up. The query param is then dropped so a later reload
+  // of `events` (e.g. after saving a change) doesn't reopen the form again.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const apptId = new URLSearchParams(window.location.search).get("appt");
+    if (!apptId) return;
+
+    const ev = events.find((e) => e.id === apptId);
+    if (!ev) return;
+
+    const evStart = ev.start ? new Date(ev.start as string) : null;
+    setCurrentDate(evStart ?? new Date());
+    setViewMode("day");
+    openEditFormFromEvent({
+      id: ev.id as string,
+      start: evStart,
+      end: ev.end ? new Date(ev.end as string) : null,
+      extendedProps: ev.extendedProps,
+    });
+
+    router.replace("/calendar");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events]);
 
   // Search the database for matching customers as the user types (debounced),
   // rather than filtering a client-side list — there are thousands of

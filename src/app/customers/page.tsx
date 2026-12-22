@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, FormEvent, ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import PinConfirmModal from "@/components/PinConfirmModal";
@@ -107,6 +108,7 @@ function Modal({
 }
 
 function CustomersPageInner() {
+  const router = useRouter();
   const { isAdmin, isKiosk } = useCurrentStaff();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -501,7 +503,19 @@ function CustomersPageInner() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
           <div>
             <div style={{ fontWeight: 600 }}>
-              {formatApptDateTime(appt.start_time)}
+              {appt.status === "booked" ? (
+                <button
+                  type="button"
+                  className="customer-name-link"
+                  style={{ fontWeight: 600, fontSize: "inherit" }}
+                  onClick={() => router.push(`/calendar?appt=${appt.id}`)}
+                  title="Open this appointment on the Calendar"
+                >
+                  {formatApptDateTime(appt.start_time)}
+                </button>
+              ) : (
+                formatApptDateTime(appt.start_time)
+              )}
               {statusLabel(appt.status) && (
                 <span
                   style={{
