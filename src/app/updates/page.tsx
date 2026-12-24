@@ -71,10 +71,9 @@ function UpdatesPageInner() {
                     >
                       {UPDATE_KIND_LABELS[u.kind]}
                     </span>
-                    <span style={{ fontSize: 13, color: "#666" }}>
-                      {formatDateTime(u.created_at)}
-                      {u.staff?.full_name && ` · ${u.staff.full_name}`}
-                    </span>
+                    {/* Who posted this is still recorded (updates_log.author_staff_id) — just
+                        not shown here. */}
+                    <span style={{ fontSize: 13, color: "#666" }}>{formatDateTime(u.created_at)}</span>
                   </div>
                   {u.feedback_message && (
                     <div
