@@ -275,6 +275,7 @@ function EmailSettingsPanel() {
         send_moved: settings.send_moved,
         send_reminder: settings.send_reminder,
         send_thank_you: settings.send_thank_you,
+        send_no_show: settings.send_no_show,
         updated_at: new Date().toISOString(),
       })
       .eq("id", 1);
