@@ -138,6 +138,15 @@ export type EmailSettings = {
   updated_at: string;
 };
 
+// Singleton row (id pinned to 1) gating the one SMS CalenDesk sends — the
+// 24-hour reminder — same pattern as EmailSettings above, read client-side
+// on the Admin page and server-side by the SMS cron route before sending.
+export type SmsSettings = {
+  id: number;
+  send_reminder: boolean;
+  updated_at: string;
+};
+
 // A staff member's recurring weekly schedule — one row per weekday they
 // work. No row for a given day_of_week means they don't normally work it.
 // 0 = Sunday … 6 = Saturday.

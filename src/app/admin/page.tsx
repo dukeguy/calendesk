@@ -12,6 +12,7 @@ import {
   FeedbackStatus,
   AnnouncementSeverity,
   EmailSettings,
+  SmsSettings,
 } from "@/lib/supabaseClient";
 
 type ExportRow = {
@@ -344,6 +345,94 @@ function EmailSettingsPanel() {
   );
 }
 
+function SmsSettingsPanel() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [settings, setSettings] = useState<SmsSettings | null>(null);
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("sms_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (queryError) setError(queryError.message);
+    else if (data) setSettings(data as SmsSettings);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function handleSave() {
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+
+    const { error: updateError } = await supabase
+      .from("sms_settings")
+      .update({
+        send_reminder: settings.send_reminder,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+
+    setSaving(false);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setSaved(true);
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Customer text reminders</h2>
+      <p style={{ color: "#666", marginTop: -8 }}>
+        Sends a short text 24 hours before an appointment, to customers with a phone number on
+        file. This is the only kind of SMS CalenDesk sends.
+      </p>
+
+      {loading || !settings ? (
+        <p>Loading…</p>
+      ) : (
+        <>
+          <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={settings.send_reminder}
+              onChange={() =>
+                setSettings((prev) => (prev ? { ...prev, send_reminder: !prev.send_reminder } : prev))
+              }
+            />
+            Send 24-hour text reminders
+          </label>
+
+          {error && <p className="error-text">{error}</p>}
+          {saved && <p style={{ color: "#166534" }}>Saved.</p>}
+
+          <button
+            type="button"
+            className="primary"
+            onClick={handleSave}
+            disabled={saving}
+            style={{ marginTop: 12 }}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 type FeedbackRow = Feedback & { staff: { full_name: string } | null };
 
 const FEEDBACK_CATEGORY_LABELS: Record<FeedbackCategory, string> = {
@@ -615,6 +704,7 @@ function AdminExportPageInner() {
       <div className="page" style={{ maxWidth: 700 }}>
         <AnnouncementPanel />
         <EmailSettingsPanel />
+        <SmsSettingsPanel />
 
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Export appointments</h2>

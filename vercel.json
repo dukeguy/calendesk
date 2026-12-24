@@ -1,6 +1,7 @@
 {
   "crons": [
     { "path": "/api/cron/appointment-reminders", "schedule": "0 7 * * *" },
-    { "path": "/api/cron/appointment-thank-you", "schedule": "0 20 * * *" }
+    { "path": "/api/cron/appointment-thank-you", "schedule": "0 20 * * *" },
+    { "path": "/api/cron/appointment-sms-reminders", "schedule": "5 7 * * *" }
   ]
 }

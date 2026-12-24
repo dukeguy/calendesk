@@ -1,0 +1,102 @@
+import { NextResponse } from "next/server";
+import { getServiceSupabase, isAuthorizedCronRequest } from "@/lib/email/supabaseServiceClient";
+import { sendSmsWorksMessage } from "@/lib/sms/smsWorks";
+import { reminderSms } from "@/lib/sms/templates";
+
+export const runtime = "nodejs";
+
+type ReminderRow = {
+  id: string;
+  start_time: string;
+  customers: { phone: string | null } | null;
+  appointment_services: {
+    position: number | null;
+    services: { name: string } | null;
+  }[];
+};
+
+// Scheduled by vercel.json, same once-a-day sweep as
+// appointment-reminders (the email version) — Vercel's Hobby plan rejects
+// anything more frequent, and a daily run checking a 24h-ahead window
+// still gets everyone their text with the same tolerance that route
+// already relies on.
+//
+// Kept as its own cron job, its own settings toggle (sms_settings) and
+// its own tracking column (sms_reminder_sent_at) rather than folding into
+// the email reminders route, so switching email reminders on/off never
+// affects whether the SMS goes out, and vice versa — a customer who's
+// already had their email reminder but has no SMS yet (or the other way
+// round) still gets picked up here independently.
+export async function GET(request: Request) {
+  if (!isAuthorizedCronRequest(request)) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const supabase = getServiceSupabase();
+
+  const settings = await supabase.from("sms_settings").select("send_reminder").eq("id", 1).maybeSingle();
+  if (settings.data && settings.data.send_reminder === false) {
+    // Don't touch sms_reminder_sent_at here — if this gets switched back
+    // on, appointments still inside the 24h window should still get a
+    // text, not be treated as already handled.
+    return NextResponse.json({ ok: true, skipped: "SMS reminders disabled" });
+  }
+
+  const now = new Date();
+  const cutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .select(
+      "id, start_time, customers:customer_id(phone), appointment_services(position, services:service_id(name))"
+    )
+    .is("sms_reminder_sent_at", null)
+    .eq("status", "booked")
+    .gt("start_time", now.toISOString())
+    .lte("start_time", cutoff.toISOString());
+
+  if (error) {
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+
+  const rows = (data ?? []) as unknown as ReminderRow[];
+  let sent = 0;
+  const failures: string[] = [];
+
+  for (const row of rows) {
+    const phone = row.customers?.phone;
+    if (!phone) {
+      // No phone on file — mark it handled so it isn't re-checked on
+      // every future run, same approach as the email job for a customer
+      // with no address.
+      await supabase
+        .from("appointments")
+        .update({ sms_reminder_sent_at: new Date().toISOString() })
+        .eq("id", row.id);
+      continue;
+    }
+
+    const serviceNames = [...(row.appointment_services ?? [])]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .map((link) => link.services?.name)
+      .filter((name): name is string => Boolean(name));
+
+    const content = reminderSms({ serviceNames, startTime: row.start_time });
+
+    try {
+      await sendSmsWorksMessage({ to: phone, content });
+      await supabase
+        .from("appointments")
+        .update({ sms_reminder_sent_at: new Date().toISOString() })
+        .eq("id", row.id);
+      sent++;
+    } catch (err) {
+      // Never let a failed text block anything else — just record it and
+      // leave sms_reminder_sent_at null so it's retried on the next run.
+      failures.push(row.id);
+      console.error("reminder SMS failed for appointment", row.id, err);
+    }
+  }
+
+  return NextResponse.json({ ok: true, checked: rows.length, sent, failures });
+}
