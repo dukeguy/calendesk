@@ -50,14 +50,20 @@ function renderAccessory(accessory: NonNullable<SeasonConfig["accessory"]>) {
       // against the navbar's own white background.
       return (
         <svg width="22" height="22" viewBox="0 0 22 22" style={{ transform: "rotate(-8deg)" }}>
-          <path
-            d="M2 16 C2 8 6 2 13 3 C17 3.6 18 6 15 9 C13 11 12 13 12 16 Z"
-            fill="#c21807"
-            stroke="#7f1d1d"
-            strokeWidth="0.6"
-          />
-          <rect x="1" y="14" width="12" height="3" rx="1.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.6" />
-          <circle cx="16" cy="8.5" r="2.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+          {/* The badge sits above-left of the logo, so the hat needs to lean
+              back over the icon (cuff along its top edge, pompom drooping
+              left) rather than away from it — mirrored from how the raw
+              path/cuff/pompom coordinates below are drawn. */}
+          <g transform="scale(-1,1) translate(-22,0)">
+            <path
+              d="M2 16 C2 8 6 2 13 3 C17 3.6 18 6 15 9 C13 11 12 13 12 16 Z"
+              fill="#c21807"
+              stroke="#7f1d1d"
+              strokeWidth="0.6"
+            />
+            <rect x="1" y="14" width="12" height="3" rx="1.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.6" />
+            <circle cx="16" cy="8.5" r="2.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+          </g>
         </svg>
       );
     case "witch-hat":

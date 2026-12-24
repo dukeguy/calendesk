@@ -2730,6 +2730,14 @@ function CalendarPageInner() {
 
   const isDayView = viewMode === "day";
 
+  // Whether the calendar is already showing today — so the Today button can
+  // say so instead of sitting there as if it still does something useful.
+  const now = new Date();
+  const isOnToday =
+    currentDate.getFullYear() === now.getFullYear() &&
+    currentDate.getMonth() === now.getMonth() &&
+    currentDate.getDate() === now.getDate();
+
   return (
     // Day view fills the viewport and scrolls its own time grid internally
     // (via FullCalendar's height="100%" + scrollTime) instead of growing the
@@ -3035,7 +3043,13 @@ function CalendarPageInner() {
             <button type="button" onClick={() => shiftCurrentDate(-1)} title="Previous">
               ‹
             </button>
-            <button type="button" onClick={goToday}>
+            <button
+              type="button"
+              onClick={goToday}
+              disabled={isOnToday}
+              className={isOnToday ? "active-view" : undefined}
+              title={isOnToday ? "Already showing today" : undefined}
+            >
               Today
             </button>
             <button type="button" onClick={() => shiftCurrentDate(1)} title="Next">
