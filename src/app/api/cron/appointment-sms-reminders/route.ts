@@ -61,7 +61,7 @@ export async function GET(request: Request) {
 
   const rows = (data ?? []) as unknown as ReminderRow[];
   let sent = 0;
-  const failures: string[] = [];
+  const failures: { id: string; error: string }[] = [];
 
   for (const row of rows) {
     const phone = row.customers?.phone;
@@ -93,8 +93,9 @@ export async function GET(request: Request) {
     } catch (err) {
       // Never let a failed text block anything else — just record it and
       // leave sms_reminder_sent_at null so it's retried on the next run.
-      failures.push(row.id);
-      console.error("reminder SMS failed for appointment", row.id, err);
+      const message = err instanceof Error ? err.message : String(err);
+      failures.push({ id: row.id, error: message });
+      console.error("reminder SMS failed for appointment", row.id, message);
     }
   }
 
