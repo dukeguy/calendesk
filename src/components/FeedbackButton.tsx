@@ -2,8 +2,10 @@
 
 import { FormEvent, useState } from "react";
 import { usePathname } from "next/navigation";
-import { supabase, FeedbackCategory } from "@/lib/supabaseClient";
+import { supabase, FeedbackCategory, Staff } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
+import { logKioskAction } from "@/lib/logKioskAction";
+import PinConfirmModal from "@/components/PinConfirmModal";
 
 const CATEGORY_OPTIONS: { value: FeedbackCategory; label: string }[] = [
   { value: "bug", label: "Something's broken" },
@@ -19,13 +21,19 @@ const CATEGORY_OPTIONS: { value: FeedbackCategory; label: string }[] = [
  */
 export default function FeedbackButton() {
   const pathname = usePathname();
-  const { staff } = useCurrentStaff();
+  const { staff, isKiosk } = useCurrentStaff();
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>("bug");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  // A kiosk device has no personal login, so — same as every other write in
+  // the app — a real staff member has to confirm with their own PIN before
+  // feedback goes in under their name, instead of it being unattributed or
+  // (wrongly) credited to whichever account the kiosk itself is signed in
+  // as.
+  const [showPinModal, setShowPinModal] = useState(false);
 
   function openModal() {
     setCategory("bug");
@@ -39,7 +47,7 @@ export default function FeedbackButton() {
     setOpen(false);
   }
 
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -48,18 +56,36 @@ export default function FeedbackButton() {
       return;
     }
 
+    if (isKiosk) {
+      setShowPinModal(true);
+      return;
+    }
+
+    performSubmit();
+  }
+
+  async function performSubmit(confirmedBy?: Staff) {
+    setShowPinModal(false);
     setSubmitting(true);
-    const { error: insertError } = await supabase.from("feedback").insert({
-      staff_id: staff?.id ?? null,
-      message: message.trim(),
-      category,
-      page: pathname,
-    });
+    const { data, error: insertError } = await supabase
+      .from("feedback")
+      .insert({
+        staff_id: confirmedBy?.id ?? staff?.id ?? null,
+        message: message.trim(),
+        category,
+        page: pathname,
+      })
+      .select()
+      .single();
     setSubmitting(false);
 
     if (insertError) {
       setError(insertError.message);
       return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "feedback_create", recordId: data?.id ?? null });
     }
 
     setSent(true);
@@ -127,6 +153,10 @@ export default function FeedbackButton() {
             )}
           </div>
         </div>
+      )}
+
+      {showPinModal && (
+        <PinConfirmModal onConfirm={(confirmedBy) => performSubmit(confirmedBy)} onCancel={() => setShowPinModal(false)} />
       )}
     </>
   );
