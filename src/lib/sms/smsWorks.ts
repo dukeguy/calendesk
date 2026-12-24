@@ -54,29 +54,11 @@ export type SendSmsInput = {
   content: string;
 };
 
-async function postToSmsWorks(path: string, body: Record<string, unknown>): Promise<void> {
-  const token = requireEnv("SMSWORKS_TOKEN");
-
-  const response = await fetch(`https://api.thesmsworks.co.uk/v1${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: token,
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const responseBody = await response.text().catch(() => "");
-    throw new Error(`SMS Works ${path} failed (${response.status}): ${responseBody}`);
-  }
-}
-
 /**
- * Sends one SMS via The SMS Works, immediately. Throws on failure
- * (including an unrecognised phone number) — callers must catch this so a
- * failed text never blocks whatever action it's attached to, the same
- * contract as sendZohoEmail.
+ * Sends one SMS via The SMS Works. Throws on failure (including an
+ * unrecognised phone number) — callers must catch this so a failed text
+ * never blocks whatever action it's attached to, the same contract as
+ * sendZohoEmail.
  */
 export async function sendSmsWorksMessage({ to, content }: SendSmsInput): Promise<void> {
   const destination = normalizeUkPhone(to);
@@ -84,36 +66,20 @@ export async function sendSmsWorksMessage({ to, content }: SendSmsInput): Promis
     throw new Error(`"${to}" doesn't look like a UK phone number`);
   }
 
+  const token = requireEnv("SMSWORKS_TOKEN");
   const sender = process.env.SMSWORKS_SENDER?.trim() || "PPNails";
-  await postToSmsWorks("/message/send", { sender, destination, content });
-}
 
-export type ScheduleSmsInput = SendSmsInput & {
-  /** When the text should actually go out. */
-  sendAt: Date;
-};
-
-/**
- * Schedules one SMS via The SMS Works for a specific future time, rather
- * than sending it now — this is how the 24-hour reminder gets its precise
- * timing despite the cron job itself only running once a day (Vercel's
- * Hobby plan limit). Same throw-on-failure contract as
- * sendSmsWorksMessage.
- */
-export async function scheduleSmsWorksMessage({ to, content, sendAt }: ScheduleSmsInput): Promise<void> {
-  const destination = normalizeUkPhone(to);
-  if (!destination) {
-    throw new Error(`"${to}" doesn't look like a UK phone number`);
-  }
-
-  const sender = process.env.SMSWORKS_SENDER?.trim() || "PPNails";
-  // ISO 8601 in UTC — SMS Works' own delivery-report examples show a
-  // schedule time in this exact format, so it's the safer choice over the
-  // other (inconsistent) example on their docs page.
-  await postToSmsWorks("/message/schedule", {
-    sender,
-    destination,
-    content,
-    schedule: sendAt.toISOString(),
+  const response = await fetch("https://api.thesmsworks.co.uk/v1/message/send", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: token,
+    },
+    body: JSON.stringify({ sender, destination, content }),
   });
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`SMS Works send failed (${response.status}): ${body}`);
+  }
 }
