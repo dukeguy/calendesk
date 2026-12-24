@@ -122,6 +122,12 @@ export type UpdateLogEntry = {
   kind: UpdateKind;
   message: string;
   feedback_id: string | null;
+  // A plain-text copy of the feedback's own message, taken at the moment a
+  // reply is posted — not a live join. Lets the public Updates page (and
+  // anyone else without admin access to the feedback table itself) show
+  // what was actually reported, not just the admin's reply to it. Null for
+  // a standalone entry with no feedback behind it.
+  feedback_message: string | null;
 };
 
 export type AnnouncementSeverity = "info" | "warning" | "urgent";

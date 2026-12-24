@@ -535,7 +535,7 @@ function FeedbackPanel() {
     setReplyError(null);
   }
 
-  async function submitReply(feedbackId: string) {
+  async function submitReply(feedbackId: string, feedbackMessage: string) {
     if (!replyMessage.trim()) {
       setReplyError("Write a message first.");
       return;
@@ -548,6 +548,7 @@ function FeedbackPanel() {
         kind: replyKind,
         message: replyMessage.trim(),
         feedback_id: feedbackId,
+        feedback_message: feedbackMessage,
         author_staff_id: staff?.id ?? null,
       })
       .select()
@@ -715,7 +716,7 @@ function FeedbackPanel() {
                       type="button"
                       className="primary"
                       disabled={replyPosting}
-                      onClick={() => submitReply(f.id)}
+                      onClick={() => submitReply(f.id, f.message)}
                     >
                       {replyPosting ? "Posting…" : "Post response"}
                     </button>
@@ -889,6 +890,11 @@ function UpdatesPanel() {
                 </span>
                 {u.feedback_id && (
                   <span style={{ fontSize: 12, color: "#888", marginLeft: 6 }}>↳ reply to feedback</span>
+                )}
+                {u.feedback_message && (
+                  <p style={{ margin: "6px 0 0", fontSize: 13, color: "#666", fontStyle: "italic" }}>
+                    &ldquo;{u.feedback_message}&rdquo;
+                  </p>
                 )}
                 <p style={{ margin: "6px 0 2px", whiteSpace: "pre-wrap" }}>{u.message}</p>
                 <span style={{ fontSize: 12, color: "#888" }}>{formatDateTime(u.created_at)}</span>

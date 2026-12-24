@@ -76,6 +76,22 @@ function UpdatesPageInner() {
                       {u.staff?.full_name && ` · ${u.staff.full_name}`}
                     </span>
                   </div>
+                  {u.feedback_message && (
+                    <div
+                      style={{
+                        margin: "8px 0 0",
+                        padding: "6px 10px",
+                        background: "#f8fafc",
+                        borderLeft: "3px solid #e2e8f0",
+                        borderRadius: 4,
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: 12, color: "#888" }}>Reported:</p>
+                      <p style={{ margin: "2px 0 0", fontSize: 13, color: "#555", fontStyle: "italic" }}>
+                        &ldquo;{u.feedback_message}&rdquo;
+                      </p>
+                    </div>
+                  )}
                   <p style={{ margin: "8px 0 0", whiteSpace: "pre-wrap" }}>{u.message}</p>
                 </div>
               ))}
