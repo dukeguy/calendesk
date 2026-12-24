@@ -529,6 +529,15 @@ function CalendarPageInner() {
   // "missing": the old full-list query was silently capped at 1,000 rows).
   const [customerSearchResults, setCustomerSearchResults] = useState<Customer[]>([]);
   const [customerSearchLoading, setCustomerSearchLoading] = useState(false);
+  // The "add as a new customer" popup, opened from a no-match customer
+  // search — lets phone/email/notes be filled in on the spot instead of only
+  // a name, without leaving the appointment form.
+  const [addCustomerOpen, setAddCustomerOpen] = useState(false);
+  const [newCustomerFirst, setNewCustomerFirst] = useState("");
+  const [newCustomerLast, setNewCustomerLast] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [newCustomerNotes, setNewCustomerNotes] = useState("");
 
   // The customer's upcoming-appointments popup — opened by clicking their
   // name in the appointment form.
@@ -892,12 +901,35 @@ function CalendarPageInner() {
     return () => clearTimeout(timer);
   }, [customerSearch]);
 
-  // A search with no matches is most often a genuinely new customer — let the
-  // typed text become the new customer record directly, rather than sending
-  // the person over to the Customers page and back. "Firstname Lastname" is
-  // assumed: everything up to the first space is the first name, the rest
-  // (if any) is the last name.
+  // A search with no matches is most often a genuinely new customer — open a
+  // small popup to create them on the spot (name, phone, email, notes)
+  // rather than sending the person over to the Customers page and back.
+  // "Firstname Lastname" is assumed for the starting name: everything up to
+  // the first space becomes the first name, the rest (if any) the last name
+  // — both stay editable in the popup before it's saved.
   function handleAddCustomerFromSearch() {
+    const term = customerSearch.trim();
+    const [first, ...rest] = term.split(/\s+/);
+    setNewCustomerFirst(first ?? "");
+    setNewCustomerLast(rest.join(" "));
+    setNewCustomerPhone("");
+    setNewCustomerEmail("");
+    setNewCustomerNotes("");
+    setAddCustomerOpen(true);
+  }
+
+  function closeAddCustomerPopup() {
+    setAddCustomerOpen(false);
+  }
+
+  function handleAddCustomerSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!newCustomerFirst.trim()) {
+      setError("First name is required.");
+      return;
+    }
+    setError(null);
+
     if (isKiosk) {
       setPinFor("add_customer");
       return;
@@ -908,12 +940,12 @@ function CalendarPageInner() {
   async function performAddCustomer(confirmedBy?: Staff) {
     setPinFor(null);
 
-    const term = customerSearch.trim();
-    if (!term) return;
-    const [first, ...rest] = term.split(/\s+/);
     const payload = {
-      first_name: first,
-      last_name: rest.join(" ") || null,
+      first_name: newCustomerFirst.trim(),
+      last_name: newCustomerLast.trim() || null,
+      phone: newCustomerPhone.trim() || null,
+      email: newCustomerEmail.trim() || null,
+      notes: newCustomerNotes.trim() || null,
     };
 
     const { data, error: insertError } = await supabase
@@ -938,6 +970,7 @@ function CalendarPageInner() {
     setSelectedCustomerEmail(created.email ?? "");
     setCustomerSearch("");
     setCustomerSearchResults([]);
+    setAddCustomerOpen(false);
   }
 
   function totalDurationFor(ids: string[]): number {
@@ -2936,6 +2969,64 @@ function CalendarPageInner() {
                     Remove
                   </button>
                 )}
+              </div>
+            </form>
+          </Modal>
+        )}
+
+        {addCustomerOpen && (
+          <Modal title="Add a new customer" onClose={closeAddCustomerPopup}>
+            <form onSubmit={handleAddCustomerSubmit}>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label>First name</label>
+                  <input
+                    type="text"
+                    value={newCustomerFirst}
+                    onChange={(e) => setNewCustomerFirst(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>Last name</label>
+                  <input
+                    type="text"
+                    value={newCustomerLast}
+                    onChange={(e) => setNewCustomerLast(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Phone</label>
+                  <input
+                    type="text"
+                    value={newCustomerPhone}
+                    onChange={(e) => setNewCustomerPhone(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Email</label>
+                  <input
+                    type="email"
+                    value={newCustomerEmail}
+                    onChange={(e) => setNewCustomerEmail(e.target.value)}
+                  />
+                </div>
+                <div className="field" style={{ gridColumn: "1 / -1" }}>
+                  <label>Notes</label>
+                  <textarea
+                    value={newCustomerNotes}
+                    onChange={(e) => setNewCustomerNotes(e.target.value)}
+                    rows={2}
+                  />
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                <button type="submit" className="primary">
+                  Add customer
+                </button>
+                <button type="button" onClick={closeAddCustomerPopup}>
+                  Cancel
+                </button>
               </div>
             </form>
           </Modal>
