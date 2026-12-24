@@ -396,24 +396,44 @@ function SmsSettingsPanel() {
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Customer text reminders</h2>
       <p style={{ color: "#666", marginTop: -8 }}>
-        Sends a short text 24 hours before an appointment, to customers with a phone number on
-        file. This is the only kind of SMS CalenDesk sends.
+        This is the only kind of SMS CalenDesk sends — turning it off stops the text going out
+        altogether, across every appointment.
       </p>
 
       {loading || !settings ? (
         <p>Loading…</p>
       ) : (
         <>
-          <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={settings.send_reminder}
-              onChange={() =>
-                setSettings((prev) => (prev ? { ...prev, send_reminder: !prev.send_reminder } : prev))
-              }
-            />
-            Send 24-hour text reminders
-          </label>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 70 }}>Send?</th>
+                  <th>Text</th>
+                  <th>What it covers</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={settings.send_reminder}
+                      onChange={() =>
+                        setSettings((prev) =>
+                          prev ? { ...prev, send_reminder: !prev.send_reminder } : prev
+                        )
+                      }
+                    />
+                  </td>
+                  <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>24-hour reminder</td>
+                  <td style={{ color: "#888", fontSize: 13 }}>
+                    Sent automatically, once a day, to customers with a phone number on file.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
           {error && <p className="error-text">{error}</p>}
           {saved && <p style={{ color: "#166534" }}>Saved.</p>}

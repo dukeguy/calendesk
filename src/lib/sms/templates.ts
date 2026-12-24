@@ -1,13 +1,24 @@
 // Plain-text body for the one SMS CalenDesk sends: the 24-hour
-// appointment reminder. Kept short — a GSM-7 text is billed per
-// 160-character segment (153 once it spans more than one), so this is
-// deliberately a single line, unlike the much fuller HTML reminder email
-// in ../email/templates.ts.
+// appointment reminder. Kept to a single GSM-7 segment (160 characters) —
+// a text that spills into a second segment is billed as 2 credits instead
+// of 1 — unlike the much fuller HTML reminder email in
+// ../email/templates.ts.
 
-import { summarizeServiceNames } from "@/lib/serviceNameSummary";
-
-const BUSINESS_NAME = "Perfectly Polished Nails";
+const BUSINESS_NAME = "Perfectly Polished";
 const BUSINESS_PHONE = "01977 702 827";
+const FACEBOOK_MESSENGER_URL = "m.me/perfectlypolishedfeatherstone";
+
+// Service names are free text entered on the Admin page, so there's no
+// guarantee they're short — cap how much of one gets included so a long
+// name can never push the whole text into a second (and more expensive)
+// segment.
+const MAX_SERVICE_NAME_LENGTH = 25;
+
+function truncateServiceName(name: string): string {
+  return name.length > MAX_SERVICE_NAME_LENGTH
+    ? `${name.slice(0, MAX_SERVICE_NAME_LENGTH - 1)}…`
+    : name;
+}
 
 function formatTime(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -26,12 +37,18 @@ export type SmsReminderDetails = {
 /**
  * The 24-hour reminder text. Deliberately skips the customer's name,
  * staff name, and a full service breakdown — the email reminder covers
- * all of that — and just gives enough to jog their memory plus a way to
- * change it.
+ * all of that. For an appointment with more than one treatment, names
+ * only the first rather than listing them all, to stay short.
  */
 export function reminderSms(d: SmsReminderDetails): string {
-  const service = d.serviceNames.length > 0 ? summarizeServiceNames(d.serviceNames) : "appointment";
-  return `${BUSINESS_NAME}: reminder, your ${service} is tomorrow at ${formatTime(
+  let serviceClause = "appt";
+  if (d.serviceNames.length === 1) {
+    serviceClause = `${truncateServiceName(d.serviceNames[0])} appt`;
+  } else if (d.serviceNames.length > 1) {
+    serviceClause = `appt incl. ${truncateServiceName(d.serviceNames[0])}`;
+  }
+
+  return `${BUSINESS_NAME}: your ${serviceClause} is tomorrow at ${formatTime(
     d.startTime
-  )}. Need to change it? Call ${BUSINESS_PHONE}.`;
+  )}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
 }
