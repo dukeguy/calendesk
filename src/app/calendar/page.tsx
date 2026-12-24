@@ -400,6 +400,9 @@ function CalendarPageInner() {
   const SWIPE_MIN_DISTANCE = 50;
 
   function handleCalendarTouchStart(e: TouchEvent) {
+    // Drawing a blocked time is itself a touch drag (see blockSelectMode) —
+    // don't also arm the swipe-to-change-day gesture for the same touch.
+    if (blockSelectMode) return;
     const t = e.touches[0];
     touchStartRef.current = { x: t.clientX, y: t.clientY };
   }
@@ -3119,7 +3122,17 @@ function CalendarPageInner() {
         <div
           className={isDayView ? "card calendar-day-card" : "card"}
           style={{
-            touchAction: "pan-y",
+            // Normally pan-y: the browser handles vertical scrolling itself
+            // and horizontal drags are left to the swipe-to-change-day
+            // handlers above. While drawing a blocked time (Day view only),
+            // that same vertical drag needs to reach FullCalendar's own
+            // touch handling instead — pan-y would otherwise have the
+            // browser treat it as a scroll before FullCalendar ever sees
+            // the gesture, which is why dragging to block time didn't work
+            // on a phone/tablet. "none" hands all touch gestures to JS for
+            // the moment block-select mode is on; it reverts to pan-y as
+            // soon as a block is drawn (or the mode is cancelled).
+            touchAction: isDayView && blockSelectMode ? "none" : "pan-y",
             ...(isDayView
               ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }
               : undefined),
@@ -3243,6 +3256,11 @@ function CalendarPageInner() {
                 }
                 dateClick={handleDateClick}
                 selectable={isDayView && blockSelectMode}
+                // Tapping "Block time" already removed the scroll-vs-select
+                // ambiguity FullCalendar's default long-press is there to
+                // solve, so don't make a phone/tablet user hold still for a
+                // second before the drag starts.
+                selectLongPressDelay={0}
                 select={handleBlockTimeSelect}
                 events={allEvents}
                 eventClick={openEditForm}
