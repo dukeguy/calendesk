@@ -2269,21 +2269,44 @@ function CalendarPageInner() {
       else hasUnassigned = true;
     });
 
-    const resources = realStaff
+    type DayResource = {
+      id: string;
+      title: string;
+      order: number;
+      businessHours?: { startTime: string; endTime: string } | never[];
+      extendedProps: { offToday: boolean };
+    };
+
+    const resources: DayResource[] = realStaff
       .filter((s) => onShiftIds.has(s.id) || weeklyScheduledIds.has(s.id) || appointmentStaffIds.has(s.id))
-      .map((s, index) => ({
-        id: s.id,
-        title: s.full_name + (!onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) ? " (Off today)" : ""),
-        // A plain array order isn't enough — FullCalendar's resource plugin
-        // defaults to sorting columns alphabetically by title unless told
-        // to sort by this field instead (see resourceOrder on <FullCalendar>
-        // below). realStaff is already in the staff drag-order from the
-        // Staff page, so this index just carries that order through.
-        order: index,
-        extendedProps: { offToday: !onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) },
-      }));
+      .map((s, index) => {
+        // Shade the hours outside each person's actual shift within their
+        // own column — not just whether they're on at all today, but which
+        // part of the day — using FullCalendar's per-resource business
+        // hours. On shift: shade everything except their start–end window.
+        // Off for the whole day: shade the whole column (on top of the
+        // existing diagonal-stripe "off today" styling below).
+        const shift = getEffectiveShift(s, currentDate, weeklyShifts, overrides);
+        const businessHours = shift.working ? { startTime: shift.start, endTime: shift.end } : [];
+
+        return {
+          id: s.id,
+          title: s.full_name + (!onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) ? " (Off today)" : ""),
+          // A plain array order isn't enough — FullCalendar's resource plugin
+          // defaults to sorting columns alphabetically by title unless told
+          // to sort by this field instead (see resourceOrder on <FullCalendar>
+          // below). realStaff is already in the staff drag-order from the
+          // Staff page, so this index just carries that order through.
+          order: index,
+          businessHours,
+          extendedProps: { offToday: !onShiftIds.has(s.id) && weeklyScheduledIds.has(s.id) },
+        };
+      });
 
     if (hasUnassigned) {
+      // Not tied to any one person's shift, so leave it on its default
+      // (uniformly "business") rather than shading it like an off-shift
+      // column — it isn't one.
       resources.push({
         id: "unassigned",
         title: "Unassigned",

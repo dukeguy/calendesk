@@ -852,6 +852,19 @@ button.active-view {
   background: #f0f0f0;
 }
 
+/* Day view: the part of a staff member's own column outside their actual
+   shift hours (set via each resource's businessHours) — clearly distinct
+   from the open working hours, without being as heavy as the "off today"
+   diagonal stripe above (that's for someone not working at all that day;
+   this is just the before/after-shift edges of a day they are working). */
+.fc .fc-non-business {
+  background: #f4f4f4;
+}
+
+.fc .resource-off-today .fc-non-business {
+  background: transparent;
+}
+
 /* Day view only: drop FullCalendar's default yellow "today" tint on the
    current day's column(s) — the nowIndicator red line already marks "now"
    clearly enough, and in Day view every column IS today anyway. !important
