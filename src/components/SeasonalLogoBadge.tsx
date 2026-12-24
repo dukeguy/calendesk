@@ -40,21 +40,24 @@ export default function SeasonalLogoBadge() {
 function renderAccessory(accessory: NonNullable<SeasonConfig["accessory"]>) {
   switch (accessory) {
     case "santa-hat":
-      // The trim and pompom are white, same as the navbar behind the logo —
-      // with no outline they'd disappear into the page and it'd just read
-      // as a red blob, not a hat. A thin grey stroke on the white pieces
-      // (and a touch of dark red on the cone, for the same reason against
-      // a white page) keeps every piece legible regardless of background.
+      // A real Santa hat: a wide white fur CUFF wrapping the whole base of
+      // the cone, and a separate white POMPOM only at the drooping tip —
+      // not two blobs that both read as pompoms. The cone's previous base
+      // was only ~2 units wide, too narrow for the cuff to visibly "wrap"
+      // anything, which is what made it look wrong. Widened the base here
+      // so the cuff spans it properly. Both white pieces get a thin grey
+      // stroke (and the cone a touch of dark red) so they don't disappear
+      // against the navbar's own white background.
       return (
         <svg width="22" height="22" viewBox="0 0 22 22" style={{ transform: "rotate(-8deg)" }}>
           <path
-            d="M3 15 C3 9 8 3 16 4 C14 6 13 8 15 10 C9 9 5 11 5 15 Z"
+            d="M2 16 C2 8 6 2 13 3 C17 3.6 18 6 15 9 C13 11 12 13 12 16 Z"
             fill="#c21807"
             stroke="#7f1d1d"
             strokeWidth="0.6"
           />
-          <ellipse cx="4.5" cy="15" rx="4.5" ry="2.4" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
-          <circle cx="16" cy="4" r="2.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+          <rect x="1" y="14" width="12" height="3" rx="1.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.6" />
+          <circle cx="16" cy="8.5" r="2.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
         </svg>
       );
     case "witch-hat":
