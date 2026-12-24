@@ -326,6 +326,7 @@ function CalendarPageInner() {
     | "resize"
     | "block_save"
     | "block_delete"
+    | "add_customer"
     | null
   >(null);
   // Stashed drag/resize info while a kiosk PIN is pending — needed either to
@@ -890,6 +891,54 @@ function CalendarPageInner() {
 
     return () => clearTimeout(timer);
   }, [customerSearch]);
+
+  // A search with no matches is most often a genuinely new customer — let the
+  // typed text become the new customer record directly, rather than sending
+  // the person over to the Customers page and back. "Firstname Lastname" is
+  // assumed: everything up to the first space is the first name, the rest
+  // (if any) is the last name.
+  function handleAddCustomerFromSearch() {
+    if (isKiosk) {
+      setPinFor("add_customer");
+      return;
+    }
+    performAddCustomer();
+  }
+
+  async function performAddCustomer(confirmedBy?: Staff) {
+    setPinFor(null);
+
+    const term = customerSearch.trim();
+    if (!term) return;
+    const [first, ...rest] = term.split(/\s+/);
+    const payload = {
+      first_name: first,
+      last_name: rest.join(" ") || null,
+    };
+
+    const { data, error: insertError } = await supabase
+      .from("customers")
+      .insert(payload)
+      .select("*")
+      .single();
+
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "customer_create", recordId: data.id });
+    }
+
+    const created = data as Customer;
+    setCustomerId(created.id);
+    setSelectedCustomerName(customerFullName(created));
+    setSelectedCustomerPhone(created.phone ?? "");
+    setSelectedCustomerEmail(created.email ?? "");
+    setCustomerSearch("");
+    setCustomerSearchResults([]);
+  }
 
   function totalDurationFor(ids: string[]): number {
     return ids.reduce((sum, id) => {
@@ -2439,7 +2488,16 @@ function CalendarPageInner() {
                   {customerSearchLoading ? (
                     <p className="search-hint">Searching…</p>
                   ) : customerSearchResults.length === 0 ? (
-                    <p className="search-hint">No matching customers.</p>
+                    <>
+                      <p className="search-hint">No matching customers.</p>
+                      <button
+                        type="button"
+                        className="service-search-result"
+                        onClick={handleAddCustomerFromSearch}
+                      >
+                        + Add &ldquo;{customerSearch.trim()}&rdquo; as a new customer
+                      </button>
+                    </>
                   ) : (
                     customerSearchResults.map((c) => (
                       <button
@@ -2896,7 +2954,8 @@ function CalendarPageInner() {
               if (pinFor === "resize")
                 return void (pendingResizeInfo && performEventResize(pendingResizeInfo, staff));
               if (pinFor === "block_save") return void performBlockSave(staff);
-              return void performBlockDelete(staff);
+              if (pinFor === "block_delete") return void performBlockDelete(staff);
+              return void performAddCustomer(staff);
             }}
             onCancel={() => {
               // Dragging/resizing already moved the event in the UI before
