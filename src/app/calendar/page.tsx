@@ -2284,10 +2284,15 @@ function CalendarPageInner() {
         // own column — not just whether they're on at all today, but which
         // part of the day — using FullCalendar's per-resource business
         // hours. On shift: shade everything except their start–end window.
-        // Off for the whole day: shade the whole column (on top of the
-        // existing diagonal-stripe "off today" styling below).
+        // Off for the whole day: give it a zero-width "business" window
+        // (not an empty array — FullCalendar treats an empty array as "no
+        // restriction", i.e. the whole day stays unshaded, which is the bug
+        // this was reported as) so every hour falls outside it and gets the
+        // same shading as the non-working edges of a working day.
         const shift = getEffectiveShift(s, currentDate, weeklyShifts, overrides);
-        const businessHours = shift.working ? { startTime: shift.start, endTime: shift.end } : [];
+        const businessHours = shift.working
+          ? { startTime: shift.start, endTime: shift.end }
+          : { startTime: "00:00:00", endTime: "00:00:00" };
 
         return {
           id: s.id,

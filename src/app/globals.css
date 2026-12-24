@@ -834,35 +834,28 @@ button.active-view {
 }
 
 /* Day view: a staff member who's normally scheduled but has a one-off
-   override excluding them today — column stays, greyed out rather than
-   hidden, so it's clear they're just off today, not unscheduled. */
+   override excluding them today — column stays rather than disappearing, so
+   it's clear they're just off today, not unscheduled. The column's own
+   businessHours is set to a zero-width window for this case (see
+   dayResources above), so the actual shading comes from the same
+   .fc-non-business rule just below as every other non-working hour — this
+   class only adds the "not a real option" cursor and dims the header label.
+   !important throughout because FullCalendar injects its own stylesheet at
+   runtime, so normal source order/specificity isn't reliable here. */
 .fc .resource-off-today {
-  opacity: 0.55;
-  background: repeating-linear-gradient(
-    135deg,
-    #f3f3f3,
-    #f3f3f3 8px,
-    #eaeaea 8px,
-    #eaeaea 16px
-  );
   cursor: not-allowed;
 }
 
 .fc th.resource-off-today {
-  background: #f0f0f0;
+  background: #f0f0f0 !important;
+  opacity: 0.7;
 }
 
-/* Day view: the part of a staff member's own column outside their actual
-   shift hours (set via each resource's businessHours) — clearly distinct
-   from the open working hours, without being as heavy as the "off today"
-   diagonal stripe above (that's for someone not working at all that day;
-   this is just the before/after-shift edges of a day they are working). */
+/* Non-working hours within a staff member's own day column — whether
+   that's the whole day (someone with the day off) or just the hours
+   outside their actual shift — set via each resource's businessHours. */
 .fc .fc-non-business {
-  background: #f4f4f4;
-}
-
-.fc .resource-off-today .fc-non-business {
-  background: transparent;
+  background: #eaeaea !important;
 }
 
 /* Day view only: drop FullCalendar's default yellow "today" tint on the
