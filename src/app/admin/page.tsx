@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import AuthGuard from "@/components/AuthGuard";
 import AdminGuard from "@/components/AdminGuard";
 import NavBar from "@/components/NavBar";
+import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import {
   supabase,
   customerFullName,
@@ -13,7 +14,10 @@ import {
   AnnouncementSeverity,
   EmailSettings,
   SmsSettings,
+  UpdateKind,
+  UpdateLogEntry,
 } from "@/lib/supabaseClient";
+import { UPDATE_KIND_LABELS, UPDATE_KIND_COLORS, UPDATE_KIND_ORDER } from "@/lib/updateKinds";
 
 type ExportRow = {
   start_time: string;
@@ -479,26 +483,89 @@ type FeedbackFilter = "open" | FeedbackStatus | "all";
 /** Feedback beta testers have sent in from the "Feedback" button in the nav
  * bar — reviewed and triaged here. */
 function FeedbackPanel() {
+  const { staff } = useCurrentStaff();
   const [items, setItems] = useState<FeedbackRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FeedbackFilter>("open");
 
+  // Any updates_log entries already posted as a reply to a given feedback
+  // row (see the "Updates" page/panel) — keyed by feedback_id so each item
+  // below can show its own replies inline.
+  const [responses, setResponses] = useState<Record<string, UpdateLogEntry[]>>({});
+  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
+  const [replyKind, setReplyKind] = useState<UpdateKind>("fixed");
+  const [replyMessage, setReplyMessage] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [replyPosting, setReplyPosting] = useState(false);
+
   async function load() {
     setLoading(true);
-    const { data, error: queryError } = await supabase
-      .from("feedback")
-      .select("*, staff:staff_id(full_name)")
-      .order("created_at", { ascending: false });
+    const [feedbackResult, responsesResult] = await Promise.all([
+      supabase.from("feedback").select("*, staff:staff_id(full_name)").order("created_at", { ascending: false }),
+      supabase
+        .from("updates_log")
+        .select("*")
+        .not("feedback_id", "is", null)
+        .order("created_at", { ascending: true }),
+    ]);
 
-    if (queryError) setError(queryError.message);
-    else setItems((data ?? []) as unknown as FeedbackRow[]);
+    if (feedbackResult.error) setError(feedbackResult.error.message);
+    else setItems((feedbackResult.data ?? []) as unknown as FeedbackRow[]);
+
+    if (!responsesResult.error) {
+      const grouped: Record<string, UpdateLogEntry[]> = {};
+      for (const r of (responsesResult.data ?? []) as UpdateLogEntry[]) {
+        if (!r.feedback_id) continue;
+        (grouped[r.feedback_id] ??= []).push(r);
+      }
+      setResponses(grouped);
+    }
     setLoading(false);
   }
 
   useEffect(() => {
     load();
   }, []);
+
+  function openReplyForm(feedbackId: string) {
+    setReplyOpenId(feedbackId);
+    setReplyKind("fixed");
+    setReplyMessage("");
+    setReplyError(null);
+  }
+
+  async function submitReply(feedbackId: string) {
+    if (!replyMessage.trim()) {
+      setReplyError("Write a message first.");
+      return;
+    }
+    setReplyError(null);
+    setReplyPosting(true);
+    const { data, error: insertError } = await supabase
+      .from("updates_log")
+      .insert({
+        kind: replyKind,
+        message: replyMessage.trim(),
+        feedback_id: feedbackId,
+        author_staff_id: staff?.id ?? null,
+      })
+      .select()
+      .single();
+    setReplyPosting(false);
+
+    if (insertError) {
+      setReplyError(insertError.message);
+      return;
+    }
+
+    setResponses((prev) => ({
+      ...prev,
+      [feedbackId]: [...(prev[feedbackId] ?? []), data as UpdateLogEntry],
+    }));
+    setReplyOpenId(null);
+    setReplyMessage("");
+  }
 
   async function setStatus(id: string, status: FeedbackStatus) {
     setError(null);
@@ -591,6 +658,74 @@ function FeedbackPanel() {
                 </span>
               </div>
               <p style={{ margin: "8px 0", whiteSpace: "pre-wrap" }}>{f.message}</p>
+
+              {(responses[f.id] ?? []).length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, margin: "0 0 8px" }}>
+                  {responses[f.id].map((r) => (
+                    <div
+                      key={r.id}
+                      style={{ background: "#f8fafc", border: "1px solid #eef0f2", borderRadius: 6, padding: "6px 10px" }}
+                    >
+                      <span
+                        style={{
+                          background: UPDATE_KIND_COLORS[r.kind],
+                          borderRadius: 4,
+                          padding: "1px 7px",
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {UPDATE_KIND_LABELS[r.kind]}
+                      </span>
+                      <span style={{ fontSize: 13 }}> {r.message}</span>
+                      <span style={{ fontSize: 12, color: "#888" }}> · {formatDateTime(r.created_at)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {replyOpenId === f.id && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    margin: "0 0 8px",
+                    padding: "8px 10px",
+                    background: "#fafafa",
+                    borderRadius: 6,
+                  }}
+                >
+                  <select value={replyKind} onChange={(e) => setReplyKind(e.target.value as UpdateKind)}>
+                    {UPDATE_KIND_ORDER.map((k) => (
+                      <option key={k} value={k}>
+                        {UPDATE_KIND_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <textarea
+                    value={replyMessage}
+                    onChange={(e) => setReplyMessage(e.target.value)}
+                    placeholder="What did you do about this? This is posted to the Updates page everyone can see."
+                    rows={2}
+                  />
+                  {replyError && <p className="error-text">{replyError}</p>}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={replyPosting}
+                      onClick={() => submitReply(f.id)}
+                    >
+                      {replyPosting ? "Posting…" : "Post response"}
+                    </button>
+                    <button type="button" onClick={() => setReplyOpenId(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {f.status !== "fixed" && (
                   <button type="button" onClick={() => setStatus(f.id, "fixed")}>
@@ -607,6 +742,11 @@ function FeedbackPanel() {
                     Reopen
                   </button>
                 )}
+                {replyOpenId !== f.id && (
+                  <button type="button" onClick={() => openReplyForm(f.id)}>
+                    Respond
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleDelete(f.id)}
@@ -615,6 +755,147 @@ function FeedbackPanel() {
                   Delete
                 </button>
               </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Posts standalone entries to the staff-visible Updates log (anyone signed
+ * in can read it — see src/app/updates/page.tsx), and lists every entry so
+ * far, feedback replies included, for managing/deleting. A reply posted
+ * from a specific feedback item above (FeedbackPanel's "Respond" button)
+ * lands in the same table and shows up here too, tagged accordingly. */
+function UpdatesPanel() {
+  const { staff } = useCurrentStaff();
+  const [items, setItems] = useState<UpdateLogEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [kind, setKind] = useState<UpdateKind>("changed");
+  const [message, setMessage] = useState("");
+  const [posting, setPosting] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("updates_log")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (queryError) setError(queryError.message);
+    else setItems((data ?? []) as UpdateLogEntry[]);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function handlePost(e: FormEvent) {
+    e.preventDefault();
+    if (!message.trim()) {
+      setError("Write a message first.");
+      return;
+    }
+    setError(null);
+    setPosting(true);
+    const { data, error: insertError } = await supabase
+      .from("updates_log")
+      .insert({ kind, message: message.trim(), author_staff_id: staff?.id ?? null })
+      .select()
+      .single();
+    setPosting(false);
+
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
+
+    setItems((prev) => [data as UpdateLogEntry, ...prev]);
+    setMessage("");
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Delete this update? It'll disappear from the Updates page for everyone.")) return;
+    setError(null);
+    const { error: deleteError } = await supabase.from("updates_log").delete().eq("id", id);
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+    setItems((prev) => prev.filter((u) => u.id !== id));
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Updates</h2>
+      <p style={{ color: "#666", marginTop: 4 }}>
+        Shown to every signed-in staff member on the "Updates" page — post anything worth telling
+        the whole team about, whether or not someone reported it.
+      </p>
+
+      <form onSubmit={handlePost} style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
+        <select value={kind} onChange={(e) => setKind(e.target.value as UpdateKind)} style={{ alignSelf: "flex-start" }}>
+          {UPDATE_KIND_ORDER.map((k) => (
+            <option key={k} value={k}>
+              {UPDATE_KIND_LABELS[k]}
+            </option>
+          ))}
+        </select>
+        <textarea
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="What changed?"
+          rows={2}
+        />
+        {error && <p className="error-text">{error}</p>}
+        <button type="submit" className="primary" disabled={posting} style={{ alignSelf: "flex-start" }}>
+          {posting ? "Posting…" : "Post update"}
+        </button>
+      </form>
+
+      {loading ? (
+        <p>Loading…</p>
+      ) : items.length === 0 ? (
+        <p style={{ color: "#888" }}>Nothing posted yet.</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {items.map((u) => (
+            <div
+              key={u.id}
+              style={{
+                border: "1px solid #eee",
+                borderRadius: 8,
+                padding: "8px 12px",
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 10,
+                alignItems: "flex-start",
+              }}
+            >
+              <div>
+                <span
+                  style={{
+                    background: UPDATE_KIND_COLORS[u.kind],
+                    borderRadius: 4,
+                    padding: "2px 8px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  {UPDATE_KIND_LABELS[u.kind]}
+                </span>
+                {u.feedback_id && (
+                  <span style={{ fontSize: 12, color: "#888", marginLeft: 6 }}>↳ reply to feedback</span>
+                )}
+                <p style={{ margin: "6px 0 2px", whiteSpace: "pre-wrap" }}>{u.message}</p>
+                <span style={{ fontSize: 12, color: "#888" }}>{formatDateTime(u.created_at)}</span>
+              </div>
+              <button type="button" onClick={() => handleDelete(u.id)} style={{ color: "#c0392b" }}>
+                Delete
+              </button>
             </div>
           ))}
         </div>
@@ -770,6 +1051,8 @@ function AdminExportPageInner() {
         </div>
 
         <FeedbackPanel />
+
+        <UpdatesPanel />
       </div>
     </>
   );

@@ -109,6 +109,21 @@ export type Feedback = {
   created_at: string;
 };
 
+export type UpdateKind = "added" | "fixed" | "changed" | "removed" | "testing" | "note";
+
+// One entry in the staff-visible "what's changed" log — posted by an admin,
+// either as a reply to a specific Feedback row (feedback_id set) or as a
+// standalone note (feedback_id null). See the Updates page and the Admin
+// page's Feedback panel.
+export type UpdateLogEntry = {
+  id: string;
+  created_at: string;
+  author_staff_id: string | null;
+  kind: UpdateKind;
+  message: string;
+  feedback_id: string | null;
+};
+
 export type AnnouncementSeverity = "info" | "warning" | "urgent";
 
 // The single site-wide announcement banner row — set on the Admin page,
