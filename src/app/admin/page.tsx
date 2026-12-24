@@ -614,8 +614,7 @@ function FeedbackPanel() {
         </div>
       </div>
       <p style={{ color: "#666", marginTop: 4 }}>
-        Submitted from the "Feedback" button in the nav bar, with who sent it and which page they
-        were on.
+        Submitted from the "Feedback" button in the nav bar, with which page they were on.
       </p>
 
       {error && <p className="error-text">{error}</p>}
@@ -650,8 +649,10 @@ function FeedbackPanel() {
                     {FEEDBACK_CATEGORY_LABELS[f.category]}
                   </span>
                   <span style={{ fontSize: 13, color: "#666" }}>
-                    {f.staff?.full_name ?? "Unknown"}
-                    {f.page && ` · ${f.page}`} · {formatDateTime(f.created_at)}
+                    {/* Who submitted this is still recorded (feedback.staff_id) and used for the
+                        kiosk action log — just not shown here. */}
+                    {f.page && `${f.page} · `}
+                    {formatDateTime(f.created_at)}
                   </span>
                 </div>
                 <span style={{ fontSize: 12, color: "#888", whiteSpace: "nowrap" }}>
