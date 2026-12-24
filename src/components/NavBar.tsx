@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import FeedbackButton from "@/components/FeedbackButton";
+import SeasonalLogoBadge from "@/components/SeasonalLogoBadge";
 
 export default function NavBar() {
   const router = useRouter();
@@ -32,9 +33,10 @@ export default function NavBar() {
   return (
     <nav className="navbar">
       <div className="navbar-brand-row">
-        <Link href="/calendar" className="navbar-brand">
+        <Link href="/calendar" className="navbar-brand" style={{ position: "relative" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.svg" alt="CalenDesk" title="CalenDesk" width={24} height={24} />
+          <SeasonalLogoBadge />
         </Link>
         <button
           type="button"

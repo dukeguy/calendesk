@@ -2,6 +2,14 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* Accent colors — overridden at runtime by applySeasonalTheme()
+     (src/lib/seasonal/applyTheme.ts) based on the time of year. These
+     defaults are the plain, all-year CalenDesk blue. */
+  --accent: #2563eb;
+  --accent-dark: #1d4ed8;
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -10,7 +18,7 @@ body {
 }
 
 a {
-  color: #2563eb;
+  color: var(--accent);
   text-decoration: none;
 }
 
@@ -116,7 +124,7 @@ a:hover {
 }
 
 .navbar-link.active {
-  color: #2563eb;
+  color: var(--accent);
   background: #eaf0ff;
 }
 
@@ -165,13 +173,13 @@ a:hover {
   background: none;
   padding: 0;
   font: inherit;
-  color: #2563eb;
+  color: var(--accent);
   cursor: pointer;
   text-decoration: underline;
 }
 
 .customer-name-link:hover {
-  color: #1d4ed8;
+  color: var(--accent-dark);
 }
 
 /* The site-wide scrolling announcement banner — rendered once in the root
@@ -303,7 +311,7 @@ form label {
 }
 
 button.primary {
-  background: #2563eb;
+  background: var(--accent);
   color: #fff;
   border: none;
   padding: 8px 16px;
@@ -718,14 +726,14 @@ button.primary:disabled {
 }
 
 .week-grid-add:hover {
-  color: #2563eb;
-  border-color: #2563eb;
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 button.active-view {
-  background: #2563eb;
+  background: var(--accent);
   color: #fff;
-  border-color: #2563eb;
+  border-color: var(--accent);
 }
 
 /* Calendar page: tighter spacing/fonts throughout, so more of the day/week
