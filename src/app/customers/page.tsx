@@ -847,6 +847,7 @@ function CustomersPageInner() {
                       <th>Name</th>
                       <th>Email</th>
                       <th>Phone</th>
+                      <th>Notes</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -866,6 +867,18 @@ function CustomersPageInner() {
                         </td>
                         <td>{c.email}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{c.phone}</td>
+                        <td
+                          style={{
+                            maxWidth: 220,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            color: c.notes ? undefined : "#aaa",
+                          }}
+                          title={c.notes ?? undefined}
+                        >
+                          {c.notes || "—"}
+                        </td>
                         <td style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
                           <button type="button" onClick={() => openEditForm(c)}>
                             Edit
