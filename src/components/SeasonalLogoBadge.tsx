@@ -40,11 +40,21 @@ export default function SeasonalLogoBadge() {
 function renderAccessory(accessory: NonNullable<SeasonConfig["accessory"]>) {
   switch (accessory) {
     case "santa-hat":
+      // The trim and pompom are white, same as the navbar behind the logo —
+      // with no outline they'd disappear into the page and it'd just read
+      // as a red blob, not a hat. A thin grey stroke on the white pieces
+      // (and a touch of dark red on the cone, for the same reason against
+      // a white page) keeps every piece legible regardless of background.
       return (
         <svg width="22" height="22" viewBox="0 0 22 22" style={{ transform: "rotate(-8deg)" }}>
-          <path d="M3 15 C3 9 8 3 16 4 C14 6 13 8 15 10 C9 9 5 11 5 15 Z" fill="#c21807" />
-          <ellipse cx="4.5" cy="15" rx="4.5" ry="2.4" fill="#ffffff" />
-          <circle cx="16" cy="4" r="2.2" fill="#ffffff" />
+          <path
+            d="M3 15 C3 9 8 3 16 4 C14 6 13 8 15 10 C9 9 5 11 5 15 Z"
+            fill="#c21807"
+            stroke="#7f1d1d"
+            strokeWidth="0.6"
+          />
+          <ellipse cx="4.5" cy="15" rx="4.5" ry="2.4" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+          <circle cx="16" cy="4" r="2.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
         </svg>
       );
     case "witch-hat":
