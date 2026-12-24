@@ -9,7 +9,7 @@ import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import resourcePlugin from "@fullcalendar/resource";
 import resourceTimeGridPlugin from "@fullcalendar/resource-timegrid";
-import type { EventClickArg, EventInput, EventDropArg, EventContentArg } from "@fullcalendar/core";
+import type { EventClickArg, EventInput, EventDropArg, EventContentArg, DateSelectArg } from "@fullcalendar/core";
 import type { DateClickArg, EventResizeDoneArg } from "@fullcalendar/interaction";
 import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
@@ -595,6 +595,27 @@ function CalendarPageInner() {
   const [blockLabel, setBlockLabel] = useState("");
   const [blockStart, setBlockStart] = useState("");
   const [blockEnd, setBlockEnd] = useState("");
+  // Day-view-only: when on, the next click-and-drag on a staff's column
+  // creates a blocked time spanning exactly the dragged range, in that
+  // staff's lane, instead of the calendar's normal click-to-book behaviour.
+  // Turns itself off again once a drag is used (or cancelled) — see
+  // handleBlockTimeSelect below.
+  const [blockSelectMode, setBlockSelectMode] = useState(false);
+  const [focusLabelOnOpen, setFocusLabelOnOpen] = useState(false);
+  const blockLabelInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (blockFormOpen && focusLabelOnOpen) {
+      blockLabelInputRef.current?.focus();
+      setFocusLabelOnOpen(false);
+    }
+  }, [blockFormOpen, focusLabelOnOpen]);
+
+  // Block-select mode only makes sense in Day view's per-staff columns —
+  // drop it if the view changes away from Day for any reason.
+  useEffect(() => {
+    if (viewMode !== "day") setBlockSelectMode(false);
+  }, [viewMode]);
 
   async function loadReferenceData() {
     const [s, sv, w, o, es] = await Promise.all([
@@ -1001,13 +1022,17 @@ function CalendarPageInner() {
     resetBlockForm();
   }
 
-  function openNewBlockForm(initialStart?: Date, initialStaffId?: string) {
+  function openNewBlockForm(initialStart?: Date, initialStaffId?: string, initialEnd?: Date) {
     resetBlockForm();
     setError(null);
     if (initialStart) {
       const startValue = toLocalInputValue(initialStart);
       setBlockStart(startValue);
-      setBlockEnd(addMinutesToLocalValue(startValue, 30));
+      setBlockEnd(
+        initialEnd && initialEnd > initialStart
+          ? toLocalInputValue(initialEnd)
+          : addMinutesToLocalValue(startValue, 30)
+      );
     }
     if (initialStaffId) setBlockStaffId(initialStaffId);
     setBlockFormOpen(true);
@@ -1130,6 +1155,10 @@ function CalendarPageInner() {
   // view's per-staff columns, a click also carries which resource (staff
   // column) it landed in, so the new booking defaults to that staff member.
   function handleDateClick(clickInfo: DateClickArg) {
+    // While "Block time" mode is active, a click/drag on the grid is for
+    // drawing a blocked time (see handleBlockTimeSelect) — don't also pop
+    // open the new-appointment form for the same interaction.
+    if (blockSelectMode) return;
     const resource = (
       clickInfo as unknown as {
         resource?: { id: string; extendedProps?: { offToday?: boolean } };
@@ -1140,6 +1169,35 @@ function CalendarPageInner() {
     if (resource?.extendedProps?.offToday) return;
     const resourceId = resource?.id;
     openNewForm(clickInfo.date, resourceId && resourceId !== "unassigned" ? resourceId : undefined);
+  }
+
+  // Day-view-only: fires when the user finishes a click-and-drag on the
+  // grid while "Block time" mode is on (see the Block time button and the
+  // `selectable`/`select` props on <FullCalendar>). The staff lane that was
+  // dragged in becomes the blocked time's staff, and the dragged range
+  // becomes its start/end — the only thing left to fill in is the label,
+  // so the modal opens with everything else already set and the label
+  // field focused.
+  function handleBlockTimeSelect(selectInfo: DateSelectArg) {
+    setBlockSelectMode(false);
+    selectInfo.view.calendar.unselect();
+
+    const resource = (
+      selectInfo as unknown as {
+        resource?: { id: string; extendedProps?: { offToday?: boolean } };
+      }
+    ).resource;
+    // Same "not bookable" guard as a normal click — don't create a blocked
+    // time in a column that isn't actually staffed today.
+    if (resource?.extendedProps?.offToday) return;
+    const resourceId = resource?.id;
+
+    setFocusLabelOnOpen(true);
+    openNewBlockForm(
+      selectInfo.start,
+      resourceId && resourceId !== "unassigned" ? resourceId : undefined,
+      selectInfo.end
+    );
   }
 
   // No "already added" guard — the same service can be booked more than
@@ -2701,8 +2759,28 @@ function CalendarPageInner() {
         }
       >
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
-          <button type="button" onClick={() => openNewBlockForm()}>
-            Block time
+          {blockSelectMode && (
+            <span style={{ color: "#666", fontSize: 13 }}>
+              Click and drag on a staff&rsquo;s column to block that time…
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              // In Day view, drag-select is the whole point of this button
+              // (see handleBlockTimeSelect) — toggle the mode on/off rather
+              // than opening the blank form immediately. Month/Week views
+              // have no per-staff lanes to drag in, so they keep the
+              // original behaviour of opening a blank form to fill in by
+              // hand.
+              if (isDayView) {
+                setBlockSelectMode((on) => !on);
+              } else {
+                openNewBlockForm();
+              }
+            }}
+          >
+            {isDayView && blockSelectMode ? "Cancel blocking" : "Block time"}
           </button>
           <button className="primary" onClick={() => openNewForm()}>
             New appointment
@@ -2767,6 +2845,7 @@ function CalendarPageInner() {
               <div className="field">
                 <label>Label</label>
                 <input
+                  ref={blockLabelInputRef}
                   type="text"
                   placeholder="e.g. Lunch, Admin time, Holiday…"
                   value={blockLabel}
@@ -3163,6 +3242,8 @@ function CalendarPageInner() {
                     : []
                 }
                 dateClick={handleDateClick}
+                selectable={isDayView && blockSelectMode}
+                select={handleBlockTimeSelect}
                 events={allEvents}
                 eventClick={openEditForm}
                 editable={true}
