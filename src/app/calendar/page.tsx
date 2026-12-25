@@ -648,11 +648,17 @@ function CalendarPageInner() {
   }
 
   async function loadAppointments() {
+    // Cancelled appointments drop off the calendar entirely (but are kept,
+    // same as ever, in the customer's own history on the Customers page —
+    // that's a separate query against this same table, unaffected by this
+    // filter). A no-show still shows here, badged, since that's still
+    // something that happened in that slot on the day.
     const { data, error } = await supabase
       .from("appointments")
       .select(
         "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
-      );
+      )
+      .neq("status", "cancelled");
 
     if (error) {
       setError(error.message);
