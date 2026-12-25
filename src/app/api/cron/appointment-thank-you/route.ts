@@ -4,6 +4,12 @@ import { sendZohoEmail } from "@/lib/email/zoho";
 import { thankYouEmail } from "@/lib/email/templates";
 
 export const runtime = "nodejs";
+// Without this, Next can serve the Supabase client's internal fetch calls
+// (the email_settings check included) from its Data Cache instead of
+// hitting the database on every cron run — so a setting flipped off on the
+// Admin page would never actually take effect here. force-dynamic turns
+// that caching off for this route entirely.
+export const dynamic = "force-dynamic";
 
 type ThankYouRow = {
   id: string;
