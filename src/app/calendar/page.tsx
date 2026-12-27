@@ -653,19 +653,36 @@ function CalendarPageInner() {
     // that's a separate query against this same table, unaffected by this
     // filter). A no-show still shows here, badged, since that's still
     // something that happened in that slot on the day.
-    const { data, error } = await supabase
-      .from("appointments")
-      .select(
-        "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
-      )
-      .neq("status", "cancelled");
+    //
+    // This fetches the whole table (no date window — the calendar's own
+    // views, the customer-history lookup, and the recurrence tools all
+    // expect every row to be here), but Supabase's REST API caps any single
+    // request at 1000 rows and otherwise returns an arbitrary subset of
+    // them — so past 1000 appointments, a request with no .range() can
+    // simply drop rows, including a brand new booking, with no error at
+    // all. Paging through with .range() until a page comes back short
+    // keeps this correct at any table size.
+    const PAGE_SIZE = 1000;
+    const rows: AppointmentRow[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("appointments")
+        .select(
+          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+        )
+        .neq("status", "cancelled")
+        .order("start_time", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
 
-    if (error) {
-      setError(error.message);
-      return;
+      if (error) {
+        setError(error.message);
+        return;
+      }
+
+      const page = (data ?? []) as unknown as AppointmentRow[];
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) break;
     }
-
-    const rows = (data ?? []) as unknown as AppointmentRow[];
 
     setEvents(
       rows.map((row) => {
