@@ -97,6 +97,15 @@ function statusLabel(status: AppointmentStatus): string | null {
   return null;
 }
 
+/** "2026-12-28" — for the patch test date input's "Today" shortcut. */
+function todayDateString(): string {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function Modal({
   title,
   onClose,
@@ -147,6 +156,9 @@ function CustomersPageInner() {
   const [notes, setNotes] = useState("");
   const [contactOptOut, setContactOptOut] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [patchTestAt, setPatchTestAt] = useState("");
+  const [patchTestNotes, setPatchTestNotes] = useState("");
+  const [birthday, setBirthday] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
 
@@ -365,6 +377,9 @@ function CustomersPageInner() {
     setNotes("");
     setContactOptOut(false);
     setBlocked(false);
+    setPatchTestAt("");
+    setPatchTestNotes("");
+    setBirthday("");
     setError(null);
     setFormOpen(true);
   }
@@ -378,6 +393,9 @@ function CustomersPageInner() {
     setNotes(c.notes ?? "");
     setContactOptOut(c.contact_opt_out);
     setBlocked(c.blocked);
+    setPatchTestAt(c.patch_test_at ?? "");
+    setPatchTestNotes(c.patch_test_notes ?? "");
+    setBirthday(c.birthday ?? "");
     setError(null);
     setFormOpen(true);
   }
@@ -411,6 +429,9 @@ function CustomersPageInner() {
       phone: phone || null,
       notes: notes || null,
       contact_opt_out: contactOptOut,
+      patch_test_at: patchTestAt || null,
+      patch_test_notes: patchTestNotes || null,
+      birthday: birthday || null,
       // Only an admin's save can include blocked — the checkbox itself is
       // hidden from non-admins (see the form below), but leaving this off
       // their payload entirely means a non-admin's edit can never touch
@@ -816,6 +837,34 @@ function CustomersPageInner() {
               <div className="field">
                 <label>Notes</label>
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+              </div>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label>Birthday (day &amp; month only — any year is fine)</label>
+                  <input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Last patch tested</label>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      type="date"
+                      value={patchTestAt}
+                      onChange={(e) => setPatchTestAt(e.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                    <button type="button" onClick={() => setPatchTestAt(todayDateString())}>
+                      Today
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="field">
+                <label>Patch test notes (which product/treatment, any reaction)</label>
+                <textarea
+                  value={patchTestNotes}
+                  onChange={(e) => setPatchTestNotes(e.target.value)}
+                  rows={2}
+                />
               </div>
               <div className="field">
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>

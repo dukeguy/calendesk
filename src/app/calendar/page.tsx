@@ -134,6 +134,8 @@ type AppointmentRow = {
     phone: string | null;
     email: string | null;
     contact_opt_out: boolean;
+    patch_test_at: string | null;
+    birthday: string | null;
   } | null;
   appointment_services: {
     service_id: string;
@@ -221,6 +223,38 @@ const NO_END_OCCURRENCE_COUNT: Record<RepeatFrequency, number> = {
   monthly: 24,
 };
 const MAX_OCCURRENCES = 104;
+
+// Services in this category need a patch test beforehand (allergic
+// reaction risk) — must match the exact category string in
+// src/lib/categories.ts. How long a patch test stays valid before it
+// should be redone varies by insurer/product — 6 months is a common
+// default; change this if yours specifies otherwise.
+const PATCH_TEST_CATEGORY = "Eyelash/brow Extensions/Tints/Lifts";
+const PATCH_TEST_VALIDITY_MONTHS = 6;
+
+// How many days either side of a customer's birthday counts as "upcoming"
+// for the note shown on their appointment.
+const BIRTHDAY_NOTE_WINDOW_DAYS = 7;
+
+/** Signed day difference from `referenceDate` to the nearest occurrence of
+ * `monthDayDateStr`'s month/day (the year in that string is never read) —
+ * positive if it's still to come, negative if it's already passed, picking
+ * whichever of last year's/this year's/next year's occurrence is closest
+ * so it wraps correctly across a year boundary either direction. */
+function daysToNearestAnnualDate(monthDayDateStr: string, referenceDate: Date): number {
+  const d = new Date(`${monthDayDateStr}T00:00:00`);
+  const month = d.getMonth();
+  const day = d.getDate();
+  const refStart = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  let best = new Date(refStart.getFullYear() - 1, month, day);
+  for (const yearOffset of [0, 1]) {
+    const candidate = new Date(refStart.getFullYear() + yearOffset, month, day);
+    if (Math.abs(candidate.getTime() - refStart.getTime()) < Math.abs(best.getTime() - refStart.getTime())) {
+      best = candidate;
+    }
+  }
+  return Math.round((best.getTime() - refStart.getTime()) / 86400000);
+}
 
 /** Start times for each occurrence of a repeating series, `count` long
  * (including the first one). Weekly-ish frequencies step by whole weeks;
@@ -521,6 +555,13 @@ function CalendarPageInner() {
   // before every confirmation/moved/cancelled/no-show email prompt below,
   // same as the scheduled reminder/thank-you/SMS jobs already check it.
   const [selectedCustomerOptOut, setSelectedCustomerOptOut] = useState(false);
+  // When they were last patch tested (for lash/brow tint, lift or
+  // extension services) — null if never recorded. Checked before saving a
+  // booking that includes one of those services (see patchTestWarning).
+  const [selectedCustomerPatchTestAt, setSelectedCustomerPatchTestAt] = useState<string | null>(null);
+  // Their birthday — only the month/day are ever read from this (see
+  // birthdayNote below); whatever year happens to be stored is ignored.
+  const [selectedCustomerBirthday, setSelectedCustomerBirthday] = useState<string | null>(null);
   // The appointment's start/end at the moment the edit form was opened —
   // compared against the (possibly edited) start/end on save so we only
   // offer to email the customer about a reschedule when the time actually
@@ -673,7 +714,7 @@ function CalendarPageInner() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email,contact_opt_out), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email,contact_opt_out,patch_test_at,birthday), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
         )
         .neq("status", "cancelled")
         .order("start_time", { ascending: true })
@@ -744,6 +785,8 @@ function CalendarPageInner() {
             customerPhone: row.customers?.phone ?? null,
             customerEmail: row.customers?.email ?? null,
             contactOptOut: row.customers?.contact_opt_out ?? false,
+            patchTestAt: row.customers?.patch_test_at ?? null,
+            birthday: row.customers?.birthday ?? null,
             services: orderedServices,
             totalPrice,
             staffName: row.staff?.full_name ?? "",
@@ -998,6 +1041,8 @@ function CalendarPageInner() {
     setSelectedCustomerPhone(created.phone ?? "");
     setSelectedCustomerEmail(created.email ?? "");
     setSelectedCustomerOptOut(created.contact_opt_out);
+    setSelectedCustomerPatchTestAt(created.patch_test_at);
+    setSelectedCustomerBirthday(created.birthday);
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setAddCustomerOpen(false);
@@ -1030,6 +1075,8 @@ function CalendarPageInner() {
     setSelectedCustomerPhone("");
     setSelectedCustomerEmail("");
     setSelectedCustomerOptOut(false);
+    setSelectedCustomerPatchTestAt(null);
+    setSelectedCustomerBirthday(null);
     setEditingOriginalStart("");
     setEditingOriginalEnd("");
     setCustomerSearch("");
@@ -1080,6 +1127,8 @@ function CalendarPageInner() {
       customerPhone?: string | null;
       customerEmail?: string | null;
       contactOptOut?: boolean;
+      patchTestAt?: string | null;
+      birthday?: string | null;
       serviceIds: string[];
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
@@ -1102,6 +1151,8 @@ function CalendarPageInner() {
     setSelectedCustomerPhone(props.customerPhone ?? "");
     setSelectedCustomerEmail(props.customerEmail ?? "");
     setSelectedCustomerOptOut(props.contactOptOut ?? false);
+    setSelectedCustomerPatchTestAt(props.patchTestAt ?? null);
+    setSelectedCustomerBirthday(props.birthday ?? null);
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
@@ -1390,6 +1441,47 @@ function CalendarPageInner() {
     return null;
   }
 
+  // Warns before booking any lash/brow tint, lift or extension service for
+  // a customer with no patch test on record, or one that's gone stale —
+  // doesn't block the save, just makes sure it's a deliberate choice.
+  function patchTestWarning(): string | null {
+    const needsPatchTest = selectedServiceSlots.some((s) => s.category === PATCH_TEST_CATEGORY);
+    if (!needsPatchTest) return null;
+
+    const name = selectedCustomerName || "This customer";
+    if (!selectedCustomerPatchTestAt) {
+      return `${name} has no patch test on record for lash/brow tint, lift or extensions. Book anyway?`;
+    }
+
+    const tested = new Date(`${selectedCustomerPatchTestAt}T00:00:00`);
+    const monthsSince = (Date.now() - tested.getTime()) / (1000 * 60 * 60 * 24 * 30.44);
+    if (monthsSince > PATCH_TEST_VALIDITY_MONTHS) {
+      const label = tested.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+      return `${name}'s last patch test was on ${label}, more than ${PATCH_TEST_VALIDITY_MONTHS} months ago. Book anyway?`;
+    }
+
+    return null;
+  }
+
+  // A non-blocking heads-up (not a confirm — nothing to decide here) shown
+  // while the form is open if the selected customer's birthday falls
+  // within a few days of this appointment's date either way.
+  function birthdayNote(): string | null {
+    if (!selectedCustomerBirthday || !start) return null;
+    const diff = daysToNearestAnnualDate(selectedCustomerBirthday, new Date(start));
+    if (diff < -BIRTHDAY_NOTE_WINDOW_DAYS || diff > BIRTHDAY_NOTE_WINDOW_DAYS) return null;
+
+    const label = new Date(`${selectedCustomerBirthday}T00:00:00`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+    });
+    const name = selectedCustomerName || "This customer";
+    if (diff === 0) return `\u{1F382} It's ${name}'s birthday today!`;
+    if (diff > 0) return `\u{1F382} ${name}'s birthday (${label}) is in ${diff} day${diff === 1 ? "" : "s"}.`;
+    const since = -diff;
+    return `\u{1F382} ${name}'s birthday (${label}) was ${since} day${since === 1 ? "" : "s"} ago.`;
+  }
+
   function handleSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -1401,6 +1493,11 @@ function CalendarPageInner() {
 
     const warning = workingHoursWarning();
     if (warning && !confirm(warning)) {
+      return;
+    }
+
+    const patchWarning = patchTestWarning();
+    if (patchWarning && !confirm(patchWarning)) {
       return;
     }
 
@@ -2586,6 +2683,8 @@ function CalendarPageInner() {
                   setSelectedCustomerPhone("");
                   setSelectedCustomerEmail("");
                   setSelectedCustomerOptOut(false);
+                  setSelectedCustomerPatchTestAt(null);
+                  setSelectedCustomerBirthday(null);
                   setCustomerSearch("");
                   setCustomerSearchResults([]);
                 }}
@@ -2642,6 +2741,8 @@ function CalendarPageInner() {
                           setSelectedCustomerPhone(c.phone ?? "");
                           setSelectedCustomerEmail(c.email ?? "");
                           setSelectedCustomerOptOut(c.contact_opt_out);
+                          setSelectedCustomerPatchTestAt(c.patch_test_at);
+                          setSelectedCustomerBirthday(c.birthday);
                           setCustomerSearch("");
                           setCustomerSearchResults([]);
                         }}
@@ -2655,6 +2756,9 @@ function CalendarPageInner() {
                 </div>
               )}
             </div>
+          )}
+          {customerId && selectedCustomerName && birthdayNote() && (
+            <p style={{ margin: "6px 0 0", fontSize: 13, color: "#8a6d00" }}>{birthdayNote()}</p>
           )}
         </div>
 

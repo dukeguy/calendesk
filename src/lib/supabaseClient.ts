@@ -52,6 +52,15 @@ export type Customer = {
   // (enforced at the database level too — see migration 027). Existing
   // appointments already on the books aren't affected.
   blocked: boolean;
+  // When they were last patch tested, for lash/brow tint, lift or
+  // extension services — null if never recorded. Any staff member can set
+  // this (whoever does the test records it); see migration 029.
+  patch_test_at: string | null;
+  patch_test_notes: string | null;
+  // Their birthday. Only the month and day are ever read anywhere in the
+  // app (see the Calendar page's birthday note) — whatever year happens to
+  // be stored is never looked at or shown.
+  birthday: string | null;
   created_at: string;
 };
 
