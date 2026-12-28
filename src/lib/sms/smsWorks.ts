@@ -21,6 +21,8 @@
 //                      that's too generic for UK sending, e.g. a bare
 //                      category name). Falls back to "PPNails" if unset.
 
+import { isGsm7, toGsm7Safe } from "./gsm7";
+
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -69,13 +71,21 @@ export async function sendSmsWorksMessage({ to, content }: SendSmsInput): Promis
   const token = requireEnv("SMSWORKS_TOKEN");
   const sender = process.env.SMSWORKS_SENDER?.trim() || "PPNails";
 
+  // Last-line defence against a stray non-GSM-7 character (a curly quote
+  // or en dash pasted into a service name, say) silently forcing the whole
+  // text into UCS-2 and tripling the segment/credit cost — see gsm7.ts.
+  const safeContent = isGsm7(content) ? content : toGsm7Safe(content);
+  if (safeContent !== content) {
+    console.warn("SMS content had non-GSM-7 characters, replaced before sending:", content);
+  }
+
   const response = await fetch("https://api.thesmsworks.co.uk/v1/message/send", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: token,
     },
-    body: JSON.stringify({ sender, destination, content }),
+    body: JSON.stringify({ sender, destination, content: safeContent }),
   });
 
   if (!response.ok) {

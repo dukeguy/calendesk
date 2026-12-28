@@ -15,8 +15,14 @@ const FACEBOOK_MESSENGER_URL = "m.me/perfectlypolishedfeatherstone";
 const MAX_SERVICE_NAME_LENGTH = 25;
 
 function truncateServiceName(name: string): string {
+  // "..." (three ASCII periods), not a single "…" ellipsis character —
+  // that one character isn't in the GSM-7 alphabet SMS normally uses, and
+  // a single non-GSM-7 character anywhere in the text forces the *whole*
+  // message into UCS-2 encoding, cutting the one-segment limit from 160
+  // characters to 70. A clipped name meant to keep the text short was
+  // doing the exact opposite — turning a 1-credit text into a 3-credit one.
   return name.length > MAX_SERVICE_NAME_LENGTH
-    ? `${name.slice(0, MAX_SERVICE_NAME_LENGTH - 1)}…`
+    ? `${name.slice(0, MAX_SERVICE_NAME_LENGTH - 3)}...`
     : name;
 }
 
