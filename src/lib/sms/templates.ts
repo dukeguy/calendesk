@@ -35,24 +35,6 @@ function formatTime(iso: string): string {
   }).format(new Date(iso));
 }
 
-// Short, GSM-7-safe day label — e.g. "Mon 28 Dec" — rather than the word
-// "tomorrow". The reminder cron sweeps a 24-hour-wide window once a day
-// (see appointment-sms-reminders/route.ts), so on any given run an
-// appointment's actual lead time ranges from just under 24h down to
-// almost none — a booking made the day before, just a few hours ahead of
-// its own slot, still falls inside that same window. "Tomorrow" is simply
-// wrong for that case; stating the real day is correct regardless of lead
-// time, the same way the HTML reminder email already does with its own
-// full date.
-function formatDay(iso: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "Europe/London",
-  }).format(new Date(iso));
-}
-
 export type SmsReminderDetails = {
   serviceNames: string[];
   startTime: string; // ISO
@@ -63,6 +45,13 @@ export type SmsReminderDetails = {
  * staff name, and a full service breakdown — the email reminder covers
  * all of that. For an appointment with more than one treatment, names
  * only the first rather than listing them all, to stay short.
+ *
+ * Says "tomorrow" rather than the actual date — safe to do only because
+ * the cron route that calls this (appointment-sms-reminders/route.ts)
+ * now enforces a 24h-48h lead-time window, so nothing reaches this
+ * function unless it genuinely is a day away. If that window design ever
+ * changes back to "anything due soon", this wording needs to change with
+ * it (see that route's own comment).
  */
 export function reminderSms(d: SmsReminderDetails): string {
   let serviceClause = "appt";
@@ -72,7 +61,7 @@ export function reminderSms(d: SmsReminderDetails): string {
     serviceClause = `appt incl. ${truncateServiceName(d.serviceNames[0])}`;
   }
 
-  return `${BUSINESS_NAME}: your ${serviceClause} is ${formatDay(
+  return `${BUSINESS_NAME}: your ${serviceClause} is tomorrow at ${formatTime(
     d.startTime
-  )} at ${formatTime(d.startTime)}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
+  )}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
 }

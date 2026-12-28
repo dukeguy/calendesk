@@ -21,11 +21,25 @@ type ReminderRow = {
   }[];
 };
 
-// Scheduled by vercel.json, same once-a-day sweep as
-// appointment-reminders (the email version) — Vercel's Hobby plan rejects
-// anything more frequent, and a daily run checking a 24h-ahead window
-// still gets everyone their text with the same tolerance that route
-// already relies on.
+// Scheduled by vercel.json, once a day — Vercel's Hobby plan rejects
+// anything more frequent.
+//
+// Unlike the email reminder (which checks a 0h-24h window: "anything due
+// soon that hasn't been emailed yet"), this checks a 24h-48h window:
+// "anything that's genuinely about a day away." The SMS text says the
+// appointment "is tomorrow" — a 0h-24h window can true that for something
+// that's actually in 40 minutes (an appointment booked the day before,
+// just a few hours ahead of its own slot, still falls inside a 0h-24h
+// window on the very next run), which is both a wrong text and a useless
+// "reminder". Requiring at least 24h of lead time means by the time an
+// appointment is eligible at all, "tomorrow" is simply true.
+//
+// Caveat: since this runs at a fixed clock time (07:05 UTC) rather than
+// being calendar-day-aware, an appointment starting before that time on
+// its own day would, in theory, fall just outside the window and never
+// get picked up at all. Not a real risk for this business — every
+// appointment on record starts well after 07:05 London time — but worth
+// knowing if opening hours ever change.
 //
 // Kept as its own cron job, its own settings toggle (sms_settings) and
 // its own tracking column (sms_reminder_sent_at) rather than folding into
@@ -65,7 +79,8 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
-  const cutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const windowStart = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 48 * 60 * 60 * 1000);
 
   const { data, error } = await supabase
     .from("appointments")
@@ -74,8 +89,8 @@ export async function GET(request: Request) {
     )
     .is("sms_reminder_sent_at", null)
     .eq("status", "booked")
-    .gt("start_time", now.toISOString())
-    .lte("start_time", cutoff.toISOString());
+    .gt("start_time", windowStart.toISOString())
+    .lte("start_time", windowEnd.toISOString());
 
   if (error) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
