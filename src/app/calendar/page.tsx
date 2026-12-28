@@ -592,7 +592,7 @@ function CalendarPageInner() {
   // Deleting an appointment that's part of a series asks whether to delete
   // just this occurrence or the whole series, instead of a plain confirm().
   const [deleteChoiceOpen, setDeleteChoiceOpen] = useState(false);
-  const [pendingDeleteScope, setPendingDeleteScope] = useState<"one" | "series">("one");
+  const [pendingDeleteScope, setPendingDeleteScope] = useState<"one" | "following" | "series">("one");
 
   // Saving or cancelling an occurrence that's part of a series asks the
   // same way: just this one, or this one plus every later occurrence in
@@ -1697,17 +1697,19 @@ function CalendarPageInner() {
     proceedWithDelete("one");
   }
 
-  function chooseDeleteScope(scope: "one" | "series") {
+  function chooseDeleteScope(scope: "one" | "following" | "series") {
     setDeleteChoiceOpen(false);
     const confirmText =
       scope === "series"
         ? "Delete this appointment and every other occurrence in this repeating series? This can't be undone."
+        : scope === "following"
+        ? "Delete this appointment and every later appointment in the series? This can't be undone. Appointments that have already passed are left alone."
         : "Delete this appointment? The rest of the series will be left alone.";
     if (!confirm(confirmText)) return;
     proceedWithDelete(scope);
   }
 
-  function proceedWithDelete(scope: "one" | "series") {
+  function proceedWithDelete(scope: "one" | "following" | "series") {
     setPendingDeleteScope(scope);
     if (isKiosk) {
       setPinFor("delete");
@@ -1716,7 +1718,7 @@ function CalendarPageInner() {
     performDelete(scope);
   }
 
-  async function performDelete(scope: "one" | "series", confirmedBy?: Staff) {
+  async function performDelete(scope: "one" | "following" | "series", confirmedBy?: Staff) {
     setPinFor(null);
     if (!editingId) return;
 
@@ -1734,6 +1736,12 @@ function CalendarPageInner() {
     const { error } =
       scope === "series" && editingRecurrenceId
         ? await supabase.from("appointments").delete().eq("recurrence_id", editingRecurrenceId)
+        : scope === "following" && editingRecurrenceId && editingOriginalStart
+        ? await supabase
+            .from("appointments")
+            .delete()
+            .eq("recurrence_id", editingRecurrenceId)
+            .gte("start_time", editingOriginalStart)
         : await supabase.from("appointments").delete().eq("id", editingId);
 
     if (error) {
@@ -1744,7 +1752,12 @@ function CalendarPageInner() {
     if (confirmedBy) {
       await logKioskAction({
         staffId: confirmedBy.id,
-        action: scope === "series" ? "appointment_delete_series" : "appointment_delete",
+        action:
+          scope === "series"
+            ? "appointment_delete_series"
+            : scope === "following"
+            ? "appointment_delete_following"
+            : "appointment_delete",
         recordId: editingId,
       });
     }
@@ -1755,7 +1768,11 @@ function CalendarPageInner() {
       !selectedCustomerOptOut &&
       emailSettings.send_cancelled
     ) {
-      if (confirm(`Email ${cancelledDetails.customerName} that this appointment was cancelled?`)) {
+      const prompt =
+        scope === "following"
+          ? `Email ${cancelledDetails.customerName} that this and their later appointments were cancelled?`
+          : `Email ${cancelledDetails.customerName} that this appointment was cancelled?`;
+      if (confirm(prompt)) {
         sendAppointmentEmail({
           kind: "cancelled",
           to: cancelledDetails.customerEmail,
@@ -1765,7 +1782,11 @@ function CalendarPageInner() {
           startTime: cancelledDetails.startTime,
           endTime: cancelledDetails.endTime,
           recurrenceNote:
-            scope === "series" ? "This cancels every occurrence in the repeating series." : null,
+            scope === "series"
+              ? "This cancels every occurrence in the repeating series."
+              : scope === "following"
+              ? "This cancels this appointment and every later appointment in the repeating series."
+              : null,
         });
       }
     }
@@ -3153,15 +3174,25 @@ function CalendarPageInner() {
               </button>
               <button
                 type="button"
+                onClick={() => chooseDeleteScope("following")}
+                style={{ color: "#b35c00" }}
+              >
+                This and every later appointment in the series
+              </button>
+              <button
+                type="button"
                 onClick={() => chooseDeleteScope("series")}
                 style={{ color: "#c0392b" }}
               >
-                This and every other appointment in the series
+                Every appointment in the series, past and future
               </button>
               <button type="button" onClick={() => setDeleteChoiceOpen(false)}>
                 Cancel
               </button>
             </div>
+            <p style={{ fontSize: 12, color: "#888", marginTop: 10 }}>
+              "This and every later appointment" leaves anything already passed untouched.
+            </p>
           </Modal>
         )}
 
