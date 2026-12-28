@@ -24,12 +24,14 @@ type ReminderRow = {
 };
 
 // Scheduled by vercel.json to run once a day (Vercel's Hobby plan rejects
-// anything more frequent). Sends a reminder for every appointment that
-// falls within the next 24 hours and hasn't had one yet — so on any given
-// run, lead time ranges from just under 24h down to almost none, rather
-// than a precise "24 hours before" for each appointment. reminder_sent_at
-// guards against double-sending regardless, so this is also safe to run
-// more often if the plan is ever upgraded.
+// anything more frequent). Checks a 24h-48h-ahead window — "genuinely
+// about a day away" — rather than "anything due soon" (0h-24h), so a
+// reminder can't arrive a few minutes before the appointment it's meant to
+// give advance notice of. Same window as the SMS reminder cron, for the
+// same reason (see that route's own comment for the full rationale and
+// its one caveat, which applies equally here). reminder_sent_at guards
+// against double-sending regardless, so this is also safe to run more
+// often if the plan is ever upgraded.
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -39,7 +41,7 @@ export async function GET(request: Request) {
 
   // Switched off on the Admin page — skip the whole run. Deliberately
   // doesn't touch reminder_sent_at, so if this is switched back on later,
-  // any appointment still inside its 24-hour window at that point still
+  // any appointment still inside its 24h-48h window at that point still
   // gets a reminder.
   const settings = await supabase
     .from("email_settings")
@@ -62,7 +64,8 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
-  const cutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const windowStart = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 48 * 60 * 60 * 1000);
 
   const { data, error } = await supabase
     .from("appointments")
@@ -71,8 +74,8 @@ export async function GET(request: Request) {
     )
     .is("reminder_sent_at", null)
     .eq("status", "booked")
-    .gt("start_time", now.toISOString())
-    .lte("start_time", cutoff.toISOString());
+    .gt("start_time", windowStart.toISOString())
+    .lte("start_time", windowEnd.toISOString());
 
   if (error) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
