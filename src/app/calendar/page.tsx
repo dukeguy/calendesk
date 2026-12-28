@@ -256,6 +256,16 @@ function daysToNearestAnnualDate(monthDayDateStr: string, referenceDate: Date): 
   return Math.round((best.getTime() - refStart.getTime()) / 86400000);
 }
 
+/** Whether `birthday` (a date string whose year is never read) falls
+ * within BIRTHDAY_NOTE_WINDOW_DAYS of `referenceDate` either way — shared
+ * by the appointment form's note and the 🎂 shown on an event in every
+ * calendar view, so both use the same window. */
+function isBirthdayNear(birthday: string | null | undefined, referenceDate: Date | null): boolean {
+  if (!birthday || !referenceDate) return false;
+  const diff = daysToNearestAnnualDate(birthday, referenceDate);
+  return diff >= -BIRTHDAY_NOTE_WINDOW_DAYS && diff <= BIRTHDAY_NOTE_WINDOW_DAYS;
+}
+
 /** Start times for each occurrence of a repeating series, `count` long
  * (including the first one). Weekly-ish frequencies step by whole weeks;
  * "monthly" steps by calendar months (same date each month, so it can land
@@ -2333,6 +2343,7 @@ function CalendarPageInner() {
       staffName?: string;
       recurrenceId?: string | null;
       status?: AppointmentStatus;
+      birthday?: string | null;
     };
 
     if (props.isBlocked) {
@@ -2366,6 +2377,11 @@ function CalendarPageInner() {
           {props.recurrenceId && (
             <span title="Part of a repeating appointment" style={{ marginLeft: 4 }}>
               🔁
+            </span>
+          )}
+          {isBirthdayNear(props.birthday, arg.event.start) && (
+            <span title="Birthday coming up — click in for details" style={{ marginLeft: 4 }}>
+              🎂
             </span>
           )}
           {props.status === "cancelled" && <span className="fc-event-status-badge"> Cancelled</span>}
@@ -2557,6 +2573,7 @@ function CalendarPageInner() {
       totalPrice?: number | null;
       recurrenceId?: string | null;
       status?: AppointmentStatus;
+      birthday?: string | null;
     };
     const evArg = {
       start: e.start ? new Date(e.start as string) : null,
@@ -2597,6 +2614,9 @@ function CalendarPageInner() {
               <span className="week-grid-event-price"> · {formatPrice(props.totalPrice)}</span>
             )}
             {props.recurrenceId && <span title="Part of a repeating appointment"> 🔁</span>}
+            {isBirthdayNear(props.birthday, evArg.start) && (
+              <span title="Birthday coming up — click in for details"> 🎂</span>
+            )}
             {props.status === "cancelled" && <span className="week-grid-event-status"> Cancelled</span>}
             {props.status === "no_show" && <span className="week-grid-event-status"> No-show</span>}
           </>
