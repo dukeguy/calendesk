@@ -299,6 +299,14 @@ textarea {
   width: 100%;
 }
 
+/* A checkbox isn't a text field — without this it inherits width: 100%
+   above and stretches to fill its row, shoving its label text far away
+   from the box instead of sitting right next to it. */
+input[type="checkbox"] {
+  width: auto;
+  flex-shrink: 0;
+}
+
 form .field {
   margin-bottom: 10px;
 }
