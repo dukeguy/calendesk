@@ -41,7 +41,23 @@ export async function GET(request: Request) {
   const supabase = getServiceSupabase();
 
   const settings = await supabase.from("sms_settings").select("send_reminder").eq("id", 1).maybeSingle();
-  if (settings.data && settings.data.send_reminder === false) {
+  // Fail CLOSED, not open: only send when the row was read successfully
+  // and it explicitly says true. The old check (`settings.data &&
+  // settings.data.send_reminder === false`) only skipped on a confirmed
+  // "false" — if the read ever errored or returned no row at all,
+  // settings.data would be falsy, that whole condition would be false, and
+  // the run fell straight through to texting everyone it found, regardless
+  // of the actual switch. Sending reminders nobody asked for is worse than
+  // skipping a day's batch, so any read failure now stops the run rather
+  // than silently defaulting to "on".
+  if (settings.error) {
+    console.error("sms_settings read failed, skipping this run as a precaution:", settings.error.message);
+    return NextResponse.json(
+      { ok: false, error: settings.error.message, skipped: "settings read failed" },
+      { status: 500 }
+    );
+  }
+  if (!settings.data || settings.data.send_reminder !== true) {
     // Don't touch sms_reminder_sent_at here — if this gets switched back
     // on, appointments still inside the 24h window should still get a
     // text, not be treated as already handled.

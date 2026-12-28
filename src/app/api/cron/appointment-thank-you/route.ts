@@ -45,7 +45,18 @@ export async function GET(request: Request) {
     .select("send_thank_you")
     .eq("id", 1)
     .maybeSingle();
-  if (settings.data && settings.data.send_thank_you === false) {
+  // Fail CLOSED, not open: only send when the row was read successfully
+  // and it explicitly says true — see the matching comment in
+  // appointment-sms-reminders/route.ts for why the old "only skip on a
+  // confirmed false" check could fall through to sending on a read error.
+  if (settings.error) {
+    console.error("email_settings read failed, skipping this run as a precaution:", settings.error.message);
+    return NextResponse.json(
+      { ok: false, error: settings.error.message, skipped: "settings read failed" },
+      { status: 500 }
+    );
+  }
+  if (!settings.data || settings.data.send_thank_you !== true) {
     return NextResponse.json({ ok: true, skipped: "thank-you emails disabled" });
   }
 
