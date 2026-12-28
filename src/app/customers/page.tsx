@@ -305,9 +305,11 @@ function CustomersPageInner() {
   // Small text pills for the two per-customer flags set in the edit form —
   // shown to every staff member (not just admins) since both affect how
   // they should handle this customer, even though only an admin can
-  // change "Blocked" itself.
+  // change "Blocked" itself. Lives in its own "Status" table column (not
+  // tucked into the Name cell) so a flag can't be missed on a long name,
+  // and so it's scannable down the whole list at a glance.
   function renderStatusBadges(c: Customer) {
-    if (!c.blocked && !c.contact_opt_out) return null;
+    if (!c.blocked && !c.contact_opt_out) return <span style={{ color: "#aaa" }}>—</span>;
     return (
       <>
         {c.blocked && (
@@ -315,7 +317,7 @@ function CustomersPageInner() {
             title="Can't be booked into any new appointment"
             style={{
               display: "inline-block",
-              marginLeft: 8,
+              marginRight: 6,
               padding: "1px 6px",
               borderRadius: 9,
               fontSize: 11,
@@ -333,7 +335,6 @@ function CustomersPageInner() {
             title="No confirmation, reminder or thank-you emails/texts"
             style={{
               display: "inline-block",
-              marginLeft: 8,
               padding: "1px 6px",
               borderRadius: 9,
               fontSize: 11,
@@ -932,6 +933,7 @@ function CustomersPageInner() {
                       <th>Name</th>
                       <th>Email</th>
                       <th>Phone</th>
+                      <th>Status</th>
                       <th>Notes</th>
                       <th></th>
                     </tr>
@@ -949,10 +951,10 @@ function CustomersPageInner() {
                             {customerFullName(c)}
                           </button>
                           {renderIssueBadge(c.id)}
-                          {renderStatusBadges(c)}
                         </td>
                         <td>{c.email}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{c.phone}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{renderStatusBadges(c)}</td>
                         <td
                           style={{
                             maxWidth: 220,
