@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 type ReminderRow = {
   id: string;
   start_time: string;
-  customers: { phone: string | null } | null;
+  customers: { phone: string | null; contact_opt_out: boolean } | null;
   appointment_services: {
     position: number | null;
     services: { name: string } | null;
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase
     .from("appointments")
     .select(
-      "id, start_time, customers:customer_id(phone), appointment_services(position, services:service_id(name))"
+      "id, start_time, customers:customer_id(phone,contact_opt_out), appointment_services(position, services:service_id(name))"
     )
     .is("sms_reminder_sent_at", null)
     .eq("status", "booked")
@@ -102,8 +102,9 @@ export async function GET(request: Request) {
 
   for (const row of rows) {
     const phone = row.customers?.phone;
-    if (!phone) {
-      // No phone on file — mark it handled so it isn't re-checked on
+    if (!phone || row.customers?.contact_opt_out) {
+      // No phone on file, or this customer has asked not to be
+      // contacted — either way, mark it handled so it isn't re-checked on
       // every future run, same approach as the email job for a customer
       // with no address.
       await supabase

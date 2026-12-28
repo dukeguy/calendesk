@@ -16,7 +16,12 @@ type ReminderRow = {
   start_time: string;
   end_time: string;
   staff: { full_name: string } | null;
-  customers: { first_name: string; last_name: string | null; email: string | null } | null;
+  customers: {
+    first_name: string;
+    last_name: string | null;
+    email: string | null;
+    contact_opt_out: boolean;
+  } | null;
   appointment_services: {
     position: number | null;
     services: { name: string } | null;
@@ -70,7 +75,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase
     .from("appointments")
     .select(
-      "id, start_time, end_time, staff:staff_id(full_name), customers:customer_id(first_name,last_name,email), appointment_services(position, services:service_id(name))"
+      "id, start_time, end_time, staff:staff_id(full_name), customers:customer_id(first_name,last_name,email,contact_opt_out), appointment_services(position, services:service_id(name))"
     )
     .is("reminder_sent_at", null)
     .eq("status", "booked")
@@ -87,9 +92,10 @@ export async function GET(request: Request) {
 
   for (const row of rows) {
     const email = row.customers?.email;
-    if (!email) {
-      // No email on file for this customer — mark it handled so it isn't
-      // re-checked on every future run.
+    if (!email || row.customers?.contact_opt_out) {
+      // No email on file, or this customer has asked not to be
+      // contacted — either way, mark it handled so it isn't re-checked on
+      // every future run.
       await supabase
         .from("appointments")
         .update({ reminder_sent_at: new Date().toISOString() })

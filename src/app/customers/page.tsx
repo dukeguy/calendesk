@@ -145,6 +145,8 @@ function CustomersPageInner() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [contactOptOut, setContactOptOut] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
 
@@ -300,6 +302,54 @@ function CustomersPageInner() {
     );
   }
 
+  // Small text pills for the two per-customer flags set in the edit form —
+  // shown to every staff member (not just admins) since both affect how
+  // they should handle this customer, even though only an admin can
+  // change "Blocked" itself.
+  function renderStatusBadges(c: Customer) {
+    if (!c.blocked && !c.contact_opt_out) return null;
+    return (
+      <>
+        {c.blocked && (
+          <span
+            title="Can't be booked into any new appointment"
+            style={{
+              display: "inline-block",
+              marginLeft: 8,
+              padding: "1px 6px",
+              borderRadius: 9,
+              fontSize: 11,
+              fontWeight: 700,
+              color: "#fff",
+              background: "#c0392b",
+              verticalAlign: "middle",
+            }}
+          >
+            Blocked
+          </span>
+        )}
+        {c.contact_opt_out && (
+          <span
+            title="No confirmation, reminder or thank-you emails/texts"
+            style={{
+              display: "inline-block",
+              marginLeft: 8,
+              padding: "1px 6px",
+              borderRadius: 9,
+              fontSize: 11,
+              fontWeight: 700,
+              color: "#555",
+              background: "#e2e2e2",
+              verticalAlign: "middle",
+            }}
+          >
+            No contact
+          </span>
+        )}
+      </>
+    );
+  }
+
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,6 +362,8 @@ function CustomersPageInner() {
     setEmail("");
     setPhone("");
     setNotes("");
+    setContactOptOut(false);
+    setBlocked(false);
     setError(null);
     setFormOpen(true);
   }
@@ -323,6 +375,8 @@ function CustomersPageInner() {
     setEmail(c.email ?? "");
     setPhone(c.phone ?? "");
     setNotes(c.notes ?? "");
+    setContactOptOut(c.contact_opt_out);
+    setBlocked(c.blocked);
     setError(null);
     setFormOpen(true);
   }
@@ -355,6 +409,14 @@ function CustomersPageInner() {
       email: email || null,
       phone: phone || null,
       notes: notes || null,
+      contact_opt_out: contactOptOut,
+      // Only an admin's save can include blocked — the checkbox itself is
+      // hidden from non-admins (see the form below), but leaving this off
+      // their payload entirely means a non-admin's edit can never touch
+      // the column at all, rather than relying on it happening to resend
+      // an unchanged value. The database trigger (migration 027) would
+      // reject an actual change from a non-admin either way.
+      ...(isAdmin ? { blocked } : {}),
     };
 
     const { data, error } = editingId
@@ -531,7 +593,7 @@ function CustomersPageInner() {
         ? emailSettings?.send_no_show
         : false; // no email for reverting back to "booked" — nothing to tell the customer
 
-    if (historyCustomer?.email && sendsForStatus) {
+    if (historyCustomer?.email && !historyCustomer.contact_opt_out && sendsForStatus) {
       const customerName = customerFullName(historyCustomer) || "there";
       const verb = newStatus === "cancelled" ? "cancelled" : "marked as a no-show";
       if (confirm(`Email ${customerName} that this appointment was ${verb}?`)) {
@@ -571,7 +633,7 @@ function CustomersPageInner() {
       await logKioskAction({ staffId: confirmedBy.id, action: "appointment_delete", recordId: appt.id });
     }
 
-    if (historyCustomer?.email && emailSettings?.send_cancelled) {
+    if (historyCustomer?.email && !historyCustomer.contact_opt_out && emailSettings?.send_cancelled) {
       const customerName = customerFullName(historyCustomer) || "there";
       if (confirm(`Email ${customerName} that this appointment was cancelled?`)) {
         sendAppointmentEmail({
@@ -754,6 +816,29 @@ function CustomersPageInner() {
                 <label>Notes</label>
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
               </div>
+              <div className="field">
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>
+                  <input
+                    type="checkbox"
+                    checked={contactOptOut}
+                    onChange={(e) => setContactOptOut(e.target.checked)}
+                  />
+                  Don&rsquo;t contact this customer (no confirmation, reminder or
+                  thank-you emails/texts)
+                </label>
+              </div>
+              {isAdmin && (
+                <div className="field">
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>
+                    <input
+                      type="checkbox"
+                      checked={blocked}
+                      onChange={(e) => setBlocked(e.target.checked)}
+                    />
+                    Blocked — can&rsquo;t be booked into any new appointment
+                  </label>
+                </div>
+              )}
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="submit" className="primary">
                   {editingId ? "Save changes" : "Add"}
@@ -864,6 +949,7 @@ function CustomersPageInner() {
                             {customerFullName(c)}
                           </button>
                           {renderIssueBadge(c.id)}
+                          {renderStatusBadges(c)}
                         </td>
                         <td>{c.email}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{c.phone}</td>

@@ -133,6 +133,7 @@ type AppointmentRow = {
     last_name: string | null;
     phone: string | null;
     email: string | null;
+    contact_opt_out: boolean;
   } | null;
   appointment_services: {
     service_id: string;
@@ -516,6 +517,10 @@ function CalendarPageInner() {
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
   const [selectedCustomerPhone, setSelectedCustomerPhone] = useState("");
   const [selectedCustomerEmail, setSelectedCustomerEmail] = useState("");
+  // Whether the selected customer has asked not to be contacted — checked
+  // before every confirmation/moved/cancelled/no-show email prompt below,
+  // same as the scheduled reminder/thank-you/SMS jobs already check it.
+  const [selectedCustomerOptOut, setSelectedCustomerOptOut] = useState(false);
   // The appointment's start/end at the moment the edit form was opened —
   // compared against the (possibly edited) start/end on save so we only
   // offer to email the customer about a reschedule when the time actually
@@ -668,7 +673,7 @@ function CalendarPageInner() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email,contact_opt_out), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
         )
         .neq("status", "cancelled")
         .order("start_time", { ascending: true })
@@ -738,6 +743,7 @@ function CalendarPageInner() {
             customerName: custName,
             customerPhone: row.customers?.phone ?? null,
             customerEmail: row.customers?.email ?? null,
+            contactOptOut: row.customers?.contact_opt_out ?? false,
             services: orderedServices,
             totalPrice,
             staffName: row.staff?.full_name ?? "",
@@ -991,6 +997,7 @@ function CalendarPageInner() {
     setSelectedCustomerName(customerFullName(created));
     setSelectedCustomerPhone(created.phone ?? "");
     setSelectedCustomerEmail(created.email ?? "");
+    setSelectedCustomerOptOut(created.contact_opt_out);
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setAddCustomerOpen(false);
@@ -1022,6 +1029,7 @@ function CalendarPageInner() {
     setSelectedCustomerName("");
     setSelectedCustomerPhone("");
     setSelectedCustomerEmail("");
+    setSelectedCustomerOptOut(false);
     setEditingOriginalStart("");
     setEditingOriginalEnd("");
     setCustomerSearch("");
@@ -1071,6 +1079,7 @@ function CalendarPageInner() {
       customerName?: string;
       customerPhone?: string | null;
       customerEmail?: string | null;
+      contactOptOut?: boolean;
       serviceIds: string[];
       recurrenceId?: string | null;
       recurrenceRule?: string | null;
@@ -1092,6 +1101,7 @@ function CalendarPageInner() {
     setSelectedCustomerName(props.customerName ?? "");
     setSelectedCustomerPhone(props.customerPhone ?? "");
     setSelectedCustomerEmail(props.customerEmail ?? "");
+    setSelectedCustomerOptOut(props.contactOptOut ?? false);
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
@@ -1564,7 +1574,7 @@ function CalendarPageInner() {
       // Only offer to email about this edit when the date/time actually
       // changed — not for every tweak (e.g. swapping which services are
       // booked, or reassigning staff, doesn't need a "rescheduled" email).
-      if (timeChanged && selectedCustomerEmail && emailSettings.send_moved) {
+      if (timeChanged && selectedCustomerEmail && !selectedCustomerOptOut && emailSettings.send_moved) {
         const recurrenceNote =
           targetIds.length > 1
             ? "This new time also applies to every later appointment in the series — each keeps its own date."
@@ -1657,7 +1667,7 @@ function CalendarPageInner() {
     // Booking confirmations go out automatically (no need to ask, unlike
     // cancelling/rescheduling) — just one email even for a repeating
     // series, covering the first occurrence and noting that it repeats.
-    if (selectedCustomerEmail && emailSettings.send_confirmation) {
+    if (selectedCustomerEmail && !selectedCustomerOptOut && emailSettings.send_confirmation) {
       const firstRow = appointmentRows[0];
       sendAppointmentEmail({
         kind: "confirmation",
@@ -1739,7 +1749,12 @@ function CalendarPageInner() {
       });
     }
 
-    if (cancelledDetails.customerEmail && cancelledDetails.startTime && emailSettings.send_cancelled) {
+    if (
+      cancelledDetails.customerEmail &&
+      cancelledDetails.startTime &&
+      !selectedCustomerOptOut &&
+      emailSettings.send_cancelled
+    ) {
       if (confirm(`Email ${cancelledDetails.customerName} that this appointment was cancelled?`)) {
         sendAppointmentEmail({
           kind: "cancelled",
@@ -1840,7 +1855,7 @@ function CalendarPageInner() {
       });
     }
 
-    if (details.customerEmail && details.startTime && emailSettings.send_cancelled) {
+    if (details.customerEmail && details.startTime && !selectedCustomerOptOut && emailSettings.send_cancelled) {
       const prompt = bulk
         ? `Email ${details.customerName} that this and their later appointments were cancelled?`
         : `Email ${details.customerName} that this appointment was cancelled?`;
@@ -1906,7 +1921,7 @@ function CalendarPageInner() {
       await logKioskAction({ staffId: confirmedBy.id, action: "appointment_no_show", recordId: editingId });
     }
 
-    if (details.customerEmail && details.startTime && emailSettings.send_no_show) {
+    if (details.customerEmail && details.startTime && !selectedCustomerOptOut && emailSettings.send_no_show) {
       if (confirm(`Email ${details.customerName} that they were marked as a no-show?`)) {
         sendAppointmentEmail({
           kind: "no_show",
@@ -1978,12 +1993,14 @@ function CalendarPageInner() {
       isBlocked?: boolean;
       customerName?: string;
       customerEmail?: string | null;
+      contactOptOut?: boolean;
       staffName?: string;
       services?: { name: string }[];
     };
     if (
       props.isBlocked ||
       !props.customerEmail ||
+      props.contactOptOut ||
       !event.start ||
       !event.end ||
       !emailSettings.send_moved
@@ -2547,6 +2564,7 @@ function CalendarPageInner() {
                   setSelectedCustomerName("");
                   setSelectedCustomerPhone("");
                   setSelectedCustomerEmail("");
+                  setSelectedCustomerOptOut(false);
                   setCustomerSearch("");
                   setCustomerSearchResults([]);
                 }}
@@ -2588,17 +2606,28 @@ function CalendarPageInner() {
                         type="button"
                         key={c.id}
                         className="service-search-result"
+                        disabled={c.blocked}
+                        title={c.blocked ? "This customer is blocked and can't be booked in" : undefined}
+                        style={c.blocked ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
                         onClick={() => {
+                          // Belt-and-braces alongside the database trigger
+                          // (migration 027) — blocked customers shouldn't
+                          // be selectable here at all, but this stops a
+                          // click doing anything even if that ever
+                          // changes.
+                          if (c.blocked) return;
                           setCustomerId(c.id);
                           setSelectedCustomerName(customerFullName(c));
                           setSelectedCustomerPhone(c.phone ?? "");
                           setSelectedCustomerEmail(c.email ?? "");
+                          setSelectedCustomerOptOut(c.contact_opt_out);
                           setCustomerSearch("");
                           setCustomerSearchResults([]);
                         }}
                       >
                         {customerFullName(c)}
                         {c.phone && <span style={{ color: "#888" }}> · {c.phone}</span>}
+                        {c.blocked && <span style={{ color: "#c0392b", fontWeight: 700 }}> · Blocked</span>}
                       </button>
                     ))
                   )}

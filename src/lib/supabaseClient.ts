@@ -44,6 +44,14 @@ export type Customer = {
   email: string | null;
   phone: string | null;
   notes: string | null;
+  // Don't send this customer any email/SMS (reminders, thank-you,
+  // confirmation) — distinct from `blocked` below. Any staff member can
+  // set this.
+  contact_opt_out: boolean;
+  // Admin-only: this customer can't be booked into a new appointment
+  // (enforced at the database level too — see migration 027). Existing
+  // appointments already on the books aren't affected.
+  blocked: boolean;
   created_at: string;
 };
 
