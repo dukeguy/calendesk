@@ -35,6 +35,24 @@ function formatTime(iso: string): string {
   }).format(new Date(iso));
 }
 
+// Short, GSM-7-safe day label — e.g. "Mon 28 Dec" — rather than the word
+// "tomorrow". The reminder cron sweeps a 24-hour-wide window once a day
+// (see appointment-sms-reminders/route.ts), so on any given run an
+// appointment's actual lead time ranges from just under 24h down to
+// almost none — a booking made the day before, just a few hours ahead of
+// its own slot, still falls inside that same window. "Tomorrow" is simply
+// wrong for that case; stating the real day is correct regardless of lead
+// time, the same way the HTML reminder email already does with its own
+// full date.
+function formatDay(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/London",
+  }).format(new Date(iso));
+}
+
 export type SmsReminderDetails = {
   serviceNames: string[];
   startTime: string; // ISO
@@ -54,7 +72,7 @@ export function reminderSms(d: SmsReminderDetails): string {
     serviceClause = `appt incl. ${truncateServiceName(d.serviceNames[0])}`;
   }
 
-  return `${BUSINESS_NAME}: your ${serviceClause} is tomorrow at ${formatTime(
+  return `${BUSINESS_NAME}: your ${serviceClause} is ${formatDay(
     d.startTime
-  )}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
+  )} at ${formatTime(d.startTime)}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
 }
