@@ -59,6 +59,29 @@ export function customerFullName(c: Pick<Customer, "first_name" | "last_name">):
   return [c.first_name, c.last_name].filter(Boolean).join(" ");
 }
 
+export type WaitlistStatus = "waiting" | "booked" | "cancelled";
+
+export type WaitlistEntry = {
+  id: string;
+  customer_id: string;
+  // The window they're waiting for: a specific day (earliest === latest),
+  // "any day this week" (a short range), or "whenever" (latest_date null —
+  // no end to the search).
+  earliest_date: string;
+  latest_date: string | null;
+  // An optional preferred staff member — null means they don't mind who.
+  staff_id: string | null;
+  // Free text: which service(s), a time-of-day preference, anything else —
+  // deliberately not a structured link to services, since staff contact
+  // these customers by hand rather than this driving an automatic booking.
+  notes: string | null;
+  status: WaitlistStatus;
+  created_at: string;
+  created_by_staff_id: string | null;
+  resolved_at: string | null;
+  resolved_by_staff_id: string | null;
+};
+
 export type Service = {
   id: string;
   name: string;
