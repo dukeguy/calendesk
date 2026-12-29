@@ -2447,7 +2447,7 @@ function CalendarPageInner() {
       id: string;
       title: string;
       order: number;
-      businessHours?: { startTime: string; endTime: string } | never[];
+      businessHours?: { daysOfWeek: number[]; startTime: string; endTime: string } | never[];
       extendedProps: { offToday: boolean };
     };
 
@@ -2463,10 +2463,16 @@ function CalendarPageInner() {
         // restriction", i.e. the whole day stays unshaded, which is the bug
         // this was reported as) so every hour falls outside it and gets the
         // same shading as the non-working edges of a working day.
+        // Explicitly pin daysOfWeek to the single day being shown: FullCalendar
+        // defaults businessHours.daysOfWeek to [1,2,3,4,5] (Mon–Fri) when it's
+        // left out, so without this, these per-resource hours silently stopped
+        // applying at all on a Saturday or Sunday — the whole day rendered as
+        // non-business (fully greyed) regardless of the real shift, even for
+        // staff who were correctly on shift that day.
         const shift = getEffectiveShift(s, currentDate, weeklyShifts, overrides);
         const businessHours = shift.working
-          ? { startTime: shift.start, endTime: shift.end }
-          : { startTime: "00:00:00", endTime: "00:00:00" };
+          ? { daysOfWeek: [currentDate.getDay()], startTime: shift.start, endTime: shift.end }
+          : { daysOfWeek: [currentDate.getDay()], startTime: "00:00:00", endTime: "00:00:00" };
 
         return {
           id: s.id,
