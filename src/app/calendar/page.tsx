@@ -3763,34 +3763,49 @@ function CalendarPageInner() {
             <button type="button" onClick={() => shiftCurrentDate(1)} title="Next">
               ›
             </button>
-            <button
-              type="button"
-              onClick={openDatePicker}
-              title="Jump to a date"
-              aria-label="Jump to a date"
-            >
-              📅
-            </button>
-            {/* The native date input itself stays invisible — only its calendar
-               icon button above is shown, so the date isn't shown here as well
-               as in the title just after it. openDatePicker() opens its picker. */}
-            <input
-              ref={dateInputRef}
-              type="date"
-              value={toLocalDateValue(currentDate)}
-              onChange={(e) => goToDate(e.target.value)}
-              tabIndex={-1}
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                width: 0,
-                height: 0,
-                padding: 0,
-                border: "none",
-                opacity: 0,
-                pointerEvents: "none",
-              }}
-            />
+            <span style={{ position: "relative", display: "inline-flex" }}>
+              <button
+                type="button"
+                onClick={openDatePicker}
+                title="Jump to a date"
+                aria-label="Jump to a date"
+              >
+                📅
+              </button>
+              {/* The native date input itself stays invisible — only the
+                 calendar icon button above is shown, so the date isn't shown
+                 here as well as in the title just after it. It's sized and
+                 positioned to exactly cover the button (rather than being
+                 zero-size/pointer-events:none) and left genuinely tappable,
+                 so a real tap lands directly on the input itself rather than
+                 only on the button with openDatePicker() reaching it
+                 secondhand — iOS Safari won't open the native date picker
+                 from a synthetic .click()/showPicker() call on an input that
+                 was never itself actually interacted with, only from a real
+                 tap/click on the input. Desktop browsers (which do accept
+                 the synthetic call, via the button's onClick above) still
+                 work exactly as before; this just adds the direct-tap path
+                 iOS needs, without changing how it looks or behaves for
+                 anyone not on iOS. */}
+              <input
+                ref={dateInputRef}
+                type="date"
+                value={toLocalDateValue(currentDate)}
+                onChange={(e) => goToDate(e.target.value)}
+                tabIndex={-1}
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  padding: 0,
+                  border: "none",
+                  opacity: 0,
+                  cursor: "pointer",
+                }}
+              />
+            </span>
             <span style={{ fontWeight: 600, marginLeft: 8 }}>{viewTitle()}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
