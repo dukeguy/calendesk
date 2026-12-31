@@ -192,7 +192,16 @@ function isWithinInclusive(date: Date, start: Date, endExclusive: Date): boolean
   return date >= start && date < endExclusive;
 }
 
-type RepeatFrequency = "weekly" | "biweekly" | "every3" | "every4" | "every6" | "every8" | "monthly";
+type RepeatFrequency =
+  | "weekly"
+  | "biweekly"
+  | "every3"
+  | "every4"
+  | "every5"
+  | "every6"
+  | "every7"
+  | "every8"
+  | "monthly";
 
 // "one": just the occurrence being edited/cancelled. "following": that
 // occurrence plus every later one in the same repeating series (identified
@@ -205,7 +214,9 @@ const REPEAT_OPTIONS: { value: RepeatFrequency; label: string }[] = [
   { value: "biweekly", label: "Every 2 weeks" },
   { value: "every3", label: "Every 3 weeks" },
   { value: "every4", label: "Every 4 weeks" },
+  { value: "every5", label: "Every 5 weeks" },
   { value: "every6", label: "Every 6 weeks" },
+  { value: "every7", label: "Every 7 weeks" },
   { value: "every8", label: "Every 8 weeks" },
   { value: "monthly", label: "Monthly" },
 ];
@@ -237,7 +248,9 @@ const NO_END_OCCURRENCE_COUNT: Record<RepeatFrequency, number> = {
   biweekly: 52,
   every3: 35,
   every4: 26,
+  every5: 21,
   every6: 18,
+  every7: 15,
   every8: 13,
   monthly: 24,
 };
@@ -295,7 +308,9 @@ function computeRepeatStarts(firstStart: Date, frequency: RepeatFrequency, count
     biweekly: 2,
     every3: 3,
     every4: 4,
+    every5: 5,
     every6: 6,
+    every7: 7,
     every8: 8,
   };
   const dates: Date[] = [];
