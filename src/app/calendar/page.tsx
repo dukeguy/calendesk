@@ -212,6 +212,21 @@ function repeatLabel(frequency: RepeatFrequency): string {
   return REPEAT_OPTIONS.find((o) => o.value === frequency)?.label ?? "Weekly";
 }
 
+// The reverse of repeatLabel (plus the ", no end date" suffix it sometimes
+// carries) — used to pre-fill "Change repeat settings" with the series'
+// current frequency/end-mode, rather than resetting it to the defaults.
+// The occurrence count itself isn't recoverable from the label, so that
+// field just starts at the usual default either way.
+function parseRecurrenceLabel(label: string | null): {
+  frequency: RepeatFrequency;
+  endMode: "count" | "noEnd";
+} {
+  const endMode: "count" | "noEnd" = label?.endsWith(", no end date") ? "noEnd" : "count";
+  const base = (label ?? "").replace(/, no end date$/, "");
+  const match = REPEAT_OPTIONS.find((o) => o.label === base);
+  return { frequency: match?.value ?? "weekly", endMode };
+}
+
 // There's no true "forever" with materialized rows — "No end" instead books
 // out a generous, concrete horizon (roughly 2 years) for each frequency, so
 // it behaves like "no end" in practice without ever-growing, unbounded data.
@@ -363,6 +378,7 @@ function CalendarPageInner() {
   // has to be confirmed by a real staff member's PIN before it's saved.
   const [pinFor, setPinFor] = useState<
     | "save"
+    | "save_repeat_change"
     | "delete"
     | "cancel"
     | "no_show"
@@ -628,17 +644,25 @@ function CalendarPageInner() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
 
-  // Repeat options — only used when creating a NEW appointment. A series's
-  // frequency/count is fixed once it's created (there's no editing the
-  // repeat pattern itself); editingRecurrence* just reflects whether the
-  // occurrence being edited is part of one, so saving/cancelling it can
-  // offer to apply the same change to its later occurrences too.
+  // Repeat options. For a NEW appointment (or an existing one that isn't
+  // part of a series yet), these drive the "Repeat this appointment"
+  // checkbox — turning it on while editing a plain appointment makes that
+  // appointment the first occurrence of a brand new series. For an
+  // appointment that's already part of a series, the same fields double as
+  // the "Change repeat settings" controls (see changeRepeatSettings below):
+  // changing them there regenerates every later occurrence on the new
+  // schedule. editingRecurrence* reflects whether the occurrence being
+  // edited is part of a series at all, so saving/cancelling it can offer to
+  // apply the same change to its later occurrences too.
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatFrequency, setRepeatFrequency] = useState<RepeatFrequency>("weekly");
   const [repeatEndMode, setRepeatEndMode] = useState<"count" | "noEnd">("count");
   const [repeatCount, setRepeatCount] = useState(4);
   const [editingRecurrenceId, setEditingRecurrenceId] = useState<string | null>(null);
   const [editingRecurrenceLabel, setEditingRecurrenceLabel] = useState<string | null>(null);
+  // Whether the "Change repeat settings" fields are expanded for an
+  // appointment that's already part of a series.
+  const [changeRepeatSettings, setChangeRepeatSettings] = useState(false);
 
   // Deleting an appointment that's part of a series asks whether to delete
   // just this occurrence or the whole series, instead of a plain confirm().
@@ -1103,6 +1127,7 @@ function CalendarPageInner() {
     setRepeatCount(4);
     setEditingRecurrenceId(null);
     setEditingRecurrenceLabel(null);
+    setChangeRepeatSettings(false);
   }
 
   function closeForm() {
@@ -1175,6 +1200,13 @@ function CalendarPageInner() {
     setError(null);
     setEditingRecurrenceId(props.recurrenceId ?? null);
     setEditingRecurrenceLabel(props.recurrenceRule ?? null);
+    // Repeat fields always start fresh for whichever appointment is being
+    // opened — not carried over from whatever was left in the form before.
+    setRepeatEnabled(false);
+    setRepeatFrequency("weekly");
+    setRepeatEndMode("count");
+    setRepeatCount(4);
+    setChangeRepeatSettings(false);
     setFormOpen(true);
   }
 
@@ -1511,6 +1543,22 @@ function CalendarPageInner() {
       return;
     }
 
+    // The repeat pattern itself was changed (frequency/end/count) for an
+    // appointment that's already part of a series — there's no "just this
+    // one" option here (a frequency only makes sense going forward), so
+    // skip the usual one/following picker and confirm this one directly.
+    if (editingId && editingRecurrenceId && changeRepeatSettings) {
+      if (
+        !confirm(
+          "This replaces every later appointment in the series (from this one onward) with a fresh set on the new schedule below. Anything already passed is left untouched. Continue?"
+        )
+      ) {
+        return;
+      }
+      proceedWithRepeatChange();
+      return;
+    }
+
     // Editing an occurrence that's part of a repeating series — ask
     // whether this new time/staff/services should apply to just this
     // occurrence or to it and every later one in the series too.
@@ -1542,6 +1590,155 @@ function CalendarPageInner() {
     }
 
     performSave(scope);
+  }
+
+  function proceedWithRepeatChange() {
+    // A kiosk device has no personal login — a real staff member must
+    // confirm this save with their own PIN before it happens.
+    if (isKiosk) {
+      setPinFor("save_repeat_change");
+      return;
+    }
+
+    performRepeatSettingsChange();
+  }
+
+  // Changing the repeat frequency/end/count of an appointment that's
+  // already part of a series: update this occurrence itself (time, staff,
+  // services — same as a normal single-occurrence save), then replace every
+  // later occurrence in the series with a fresh set generated from the new
+  // schedule, starting right after this one. Anything already in the past
+  // is left untouched, same as "this and every later appointment" elsewhere.
+  async function performRepeatSettingsChange(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId || !editingRecurrenceId || !editingOriginalStart || !start || !end) return;
+
+    const newStart = new Date(start);
+    const newEnd = new Date(end);
+    const durationMs = newEnd.getTime() - newStart.getTime();
+
+    const { error: updateError } = await supabase
+      .from("appointments")
+      .update({
+        staff_id: staffId || null,
+        customer_id: customerId || null,
+        start_time: newStart.toISOString(),
+        end_time: newEnd.toISOString(),
+      })
+      .eq("id", editingId);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    const { error: delSvcError } = await supabase
+      .from("appointment_services")
+      .delete()
+      .eq("appointment_id", editingId);
+    if (delSvcError) {
+      setError(delSvcError.message);
+      return;
+    }
+    if (serviceIds.length > 0) {
+      const { error: linkError } = await supabase.from("appointment_services").insert(
+        serviceIds.map((service_id, position) => ({
+          appointment_id: editingId,
+          service_id,
+          position,
+        }))
+      );
+      if (linkError) {
+        setError(linkError.message);
+        return;
+      }
+    }
+
+    // Drop every occurrence after this one in the series — they're about to
+    // be replaced on the new schedule. appointment_services rows for them
+    // cascade-delete automatically.
+    const { data: laterRows, error: laterError } = await supabase
+      .from("appointments")
+      .select("id")
+      .eq("recurrence_id", editingRecurrenceId)
+      .gt("start_time", editingOriginalStart);
+    if (laterError) {
+      setError(laterError.message);
+      return;
+    }
+    const laterIds = (laterRows ?? []).map((r) => r.id as string);
+    if (laterIds.length > 0) {
+      const { error: delApptError } = await supabase.from("appointments").delete().in("id", laterIds);
+      if (delApptError) {
+        setError(delApptError.message);
+        return;
+      }
+    }
+
+    const occurrenceCount =
+      repeatEndMode === "noEnd"
+        ? NO_END_OCCURRENCE_COUNT[repeatFrequency]
+        : Math.max(2, Math.min(MAX_OCCURRENCES, Math.round(repeatCount)));
+    const recurrenceRule =
+      repeatEndMode === "noEnd"
+        ? `${repeatLabel(repeatFrequency)}, no end date`
+        : repeatLabel(repeatFrequency);
+
+    const { error: ruleError } = await supabase
+      .from("appointments")
+      .update({ recurrence_rule: recurrenceRule })
+      .eq("id", editingId);
+    if (ruleError) {
+      setError(ruleError.message);
+      return;
+    }
+
+    // First entry of computeRepeatStarts is this occurrence itself — only
+    // the ones after it are new rows to insert.
+    const laterStarts = computeRepeatStarts(newStart, repeatFrequency, occurrenceCount).slice(1);
+    if (laterStarts.length > 0) {
+      const newRows = laterStarts.map((occStart) => {
+        const occEnd = new Date(occStart.getTime() + durationMs);
+        return {
+          id: crypto.randomUUID(),
+          staff_id: staffId || null,
+          customer_id: customerId || null,
+          start_time: occStart.toISOString(),
+          end_time: occEnd.toISOString(),
+          recurrence_id: editingRecurrenceId,
+          recurrence_rule: recurrenceRule,
+        };
+      });
+      const { error: insertError } = await supabase.from("appointments").insert(newRows);
+      if (insertError) {
+        setError(insertError.message);
+        return;
+      }
+      if (serviceIds.length > 0) {
+        const serviceLinkRows = newRows.flatMap((row) =>
+          serviceIds.map((service_id, position) => ({
+            appointment_id: row.id,
+            service_id,
+            position,
+          }))
+        );
+        const { error: linkError } = await supabase.from("appointment_services").insert(serviceLinkRows);
+        if (linkError) {
+          setError(linkError.message);
+          return;
+        }
+      }
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({
+        staffId: confirmedBy.id,
+        action: "appointment_update_repeat_settings",
+        recordId: editingId,
+      });
+    }
+
+    closeForm();
+    loadAppointments();
   }
 
   async function performSave(scope: RecurrenceScope, confirmedBy?: Staff) {
@@ -1670,10 +1867,80 @@ function CalendarPageInner() {
         }
       }
 
+      // This was a plain, non-repeating appointment and "Repeat this
+      // appointment" was turned on while editing it — turn it into the
+      // first occurrence of a brand new series: stamp a fresh recurrence_id
+      // onto the row just saved above, then insert the rest of the series
+      // starting from its (possibly just-changed) time.
+      if (!editingRecurrenceId && repeatEnabled && targetIds.length === 1) {
+        const occurrenceCount =
+          repeatEndMode === "noEnd"
+            ? NO_END_OCCURRENCE_COUNT[repeatFrequency]
+            : Math.max(2, Math.min(MAX_OCCURRENCES, Math.round(repeatCount)));
+        const recurrenceId = crypto.randomUUID();
+        const recurrenceRule =
+          repeatEndMode === "noEnd"
+            ? `${repeatLabel(repeatFrequency)}, no end date`
+            : repeatLabel(repeatFrequency);
+
+        const { error: stampError } = await supabase
+          .from("appointments")
+          .update({ recurrence_id: recurrenceId, recurrence_rule: recurrenceRule })
+          .eq("id", editingId);
+        if (stampError) {
+          setError(stampError.message);
+          return;
+        }
+
+        // First entry of computeRepeatStarts is this occurrence itself —
+        // only the ones after it are new rows to insert.
+        const laterStarts = computeRepeatStarts(newStart, repeatFrequency, occurrenceCount).slice(1);
+        if (laterStarts.length > 0) {
+          const newRows = laterStarts.map((occStart) => {
+            const occEnd = new Date(occStart.getTime() + durationMs);
+            return {
+              id: crypto.randomUUID(),
+              staff_id: staffId || null,
+              customer_id: customerId || null,
+              start_time: occStart.toISOString(),
+              end_time: occEnd.toISOString(),
+              recurrence_id: recurrenceId,
+              recurrence_rule: recurrenceRule,
+            };
+          });
+          const { error: insertError } = await supabase.from("appointments").insert(newRows);
+          if (insertError) {
+            setError(insertError.message);
+            return;
+          }
+          if (serviceIds.length > 0) {
+            const serviceLinkRows = newRows.flatMap((row) =>
+              serviceIds.map((service_id, position) => ({
+                appointment_id: row.id,
+                service_id,
+                position,
+              }))
+            );
+            const { error: linkError } = await supabase
+              .from("appointment_services")
+              .insert(serviceLinkRows);
+            if (linkError) {
+              setError(linkError.message);
+              return;
+            }
+          }
+        }
+      }
+
       if (confirmedBy) {
         await logKioskAction({
           staffId: confirmedBy.id,
-          action: targetIds.length > 1 ? "appointment_update_following" : "appointment_update",
+          action:
+            !editingRecurrenceId && repeatEnabled
+              ? "appointment_update_start_repeat"
+              : targetIds.length > 1
+              ? "appointment_update_following"
+              : "appointment_update",
           recordId: editingId,
         });
       }
@@ -2670,6 +2937,51 @@ function CalendarPageInner() {
   } = useDragReorder(selectedServiceSlots, handleServicesReorder);
   const displaySelectedServices = previewServiceOrder ?? selectedServiceSlots;
 
+  // The Frequency/Ends/Number-of-appointments fields, shared between
+  // "Repeat this appointment" (new, or turning a plain appointment into a
+  // series) and "Change repeat settings" (an already-repeating appointment).
+  function renderRepeatFrequencyFields() {
+    return (
+      <>
+        <div className="field">
+          <label>Frequency</label>
+          <select
+            value={repeatFrequency}
+            onChange={(e) => setRepeatFrequency(e.target.value as RepeatFrequency)}
+          >
+            {REPEAT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Ends</label>
+          <select
+            value={repeatEndMode}
+            onChange={(e) => setRepeatEndMode(e.target.value as "count" | "noEnd")}
+          >
+            <option value="count">After a number of appointments</option>
+            <option value="noEnd">No end date</option>
+          </select>
+        </div>
+        {repeatEndMode === "count" && (
+          <div className="field">
+            <label>Number of appointments</label>
+            <input
+              type="number"
+              min={2}
+              max={MAX_OCCURRENCES}
+              value={repeatCount}
+              onChange={(e) => setRepeatCount(Number(e.target.value))}
+            />
+          </div>
+        )}
+      </>
+    );
+  }
+
   const appointmentForm = (
     <form onSubmit={handleSave}>
       <div className="form-grid-2">
@@ -2933,14 +3245,46 @@ function CalendarPageInner() {
         </p>
       )}
 
-      {editingId ? (
-        editingRecurrenceId && (
-          <p style={{ fontSize: 13, color: "#666", marginTop: 10 }}>
+      {editingId && editingRecurrenceId ? (
+        <div style={{ marginTop: 10 }}>
+          <p style={{ fontSize: 13, color: "#666", marginBottom: changeRepeatSettings ? 8 : 0 }}>
             🔁 Part of a repeating appointment
             {editingRecurrenceLabel ? ` (${editingRecurrenceLabel})` : ""}. Saving or cancelling will
             ask whether to apply it to just this occurrence or to this and every later one too.
           </p>
-        )
+          {!changeRepeatSettings ? (
+            <button
+              type="button"
+              onClick={() => {
+                const parsed = parseRecurrenceLabel(editingRecurrenceLabel);
+                setRepeatFrequency(parsed.frequency);
+                setRepeatEndMode(parsed.endMode);
+                setChangeRepeatSettings(true);
+              }}
+              style={{ fontSize: 13 }}
+            >
+              Change repeat settings…
+            </button>
+          ) : (
+            <div
+              className="form-grid-2"
+              style={{ marginTop: 8, padding: 10, background: "#f7f7f7", borderRadius: 6 }}
+            >
+              {renderRepeatFrequencyFields()}
+              <p style={{ gridColumn: "1 / -1", fontSize: 12, color: "#888", margin: 0 }}>
+                Saving replaces every later appointment in the series (this occurrence onward) with
+                a fresh set on this new schedule. Anything already passed is left untouched.
+              </p>
+              <button
+                type="button"
+                onClick={() => setChangeRepeatSettings(false)}
+                style={{ gridColumn: "1 / -1", justifySelf: "start" }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="field" style={{ marginTop: 10 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -2961,41 +3305,7 @@ function CalendarPageInner() {
                 borderRadius: 6,
               }}
             >
-              <div className="field">
-                <label>Frequency</label>
-                <select
-                  value={repeatFrequency}
-                  onChange={(e) => setRepeatFrequency(e.target.value as RepeatFrequency)}
-                >
-                  {REPEAT_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Ends</label>
-                <select
-                  value={repeatEndMode}
-                  onChange={(e) => setRepeatEndMode(e.target.value as "count" | "noEnd")}
-                >
-                  <option value="count">After a number of appointments</option>
-                  <option value="noEnd">No end date</option>
-                </select>
-              </div>
-              {repeatEndMode === "count" && (
-                <div className="field">
-                  <label>Number of appointments</label>
-                  <input
-                    type="number"
-                    min={2}
-                    max={MAX_OCCURRENCES}
-                    value={repeatCount}
-                    onChange={(e) => setRepeatCount(Number(e.target.value))}
-                  />
-                </div>
-              )}
+              {renderRepeatFrequencyFields()}
               <p style={{ gridColumn: "1 / -1", fontSize: 12, color: "#888", margin: 0 }}>
                 {repeatEndMode === "noEnd" ? (
                   <>
@@ -3267,6 +3577,7 @@ function CalendarPageInner() {
           <PinConfirmModal
             onConfirm={(staff) => {
               if (pinFor === "save") return void performSave(pendingEditScope, staff);
+              if (pinFor === "save_repeat_change") return void performRepeatSettingsChange(staff);
               if (pinFor === "delete") return void performDelete(pendingDeleteScope, staff);
               if (pinFor === "cancel") return void performCancel(pendingCancelScope, staff);
               if (pinFor === "no_show") return void performNoShow(staff);
