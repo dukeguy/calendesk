@@ -1,30 +1,15 @@
 // Plain-text body for the one SMS CalenDesk sends: the 24-hour
-// appointment reminder. Kept to a single GSM-7 segment (160 characters) —
-// a text that spills into a second segment is billed as 2 credits instead
-// of 1 — unlike the much fuller HTML reminder email in
-// ../email/templates.ts.
+// appointment reminder. Aimed at a single GSM-7 segment (160 characters)
+// where possible — a text that spills into a second segment is billed as
+// 2 credits instead of 1 — unlike the much fuller HTML reminder email in
+// ../email/templates.ts. No business-name prefix (the sender name/number
+// already tells the customer who it's from), and the Facebook link is
+// written out in full — SMS Works shortens links (and, failing that, can
+// trim an over-length message with its own AI summarizing) before
+// sending, so there's no need to hand-truncate anything here.
 
-const BUSINESS_NAME = "Perfectly Polished";
 const BUSINESS_PHONE = "01977 702 827";
-const FACEBOOK_MESSENGER_URL = "m.me/perfectlypolishedfeatherstone";
-
-// Service names are free text entered on the Admin page, so there's no
-// guarantee they're short — cap how much of one gets included so a long
-// name can never push the whole text into a second (and more expensive)
-// segment.
-const MAX_SERVICE_NAME_LENGTH = 25;
-
-function truncateServiceName(name: string): string {
-  // "..." (three ASCII periods), not a single "…" ellipsis character —
-  // that one character isn't in the GSM-7 alphabet SMS normally uses, and
-  // a single non-GSM-7 character anywhere in the text forces the *whole*
-  // message into UCS-2 encoding, cutting the one-segment limit from 160
-  // characters to 70. A clipped name meant to keep the text short was
-  // doing the exact opposite — turning a 1-credit text into a 3-credit one.
-  return name.length > MAX_SERVICE_NAME_LENGTH
-    ? `${name.slice(0, MAX_SERVICE_NAME_LENGTH - 3)}...`
-    : name;
-}
+const FACEBOOK_MESSENGER_URL = "https://m.me/perfectlypolishedfeatherstone";
 
 function formatTime(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", {
