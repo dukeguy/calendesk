@@ -112,6 +112,22 @@ alter table services enable row level security;
 alter table appointments enable row level security;
 alter table appointment_services enable row level security;
 
+-- A table-level GRANT is a separate thing from an RLS policy — RLS only
+-- narrows down the rows an already-privileged role can touch, it doesn't
+-- hand out the privilege to touch the table at all. These five tables
+-- never had an explicit grant here, relying entirely on Supabase
+-- auto-granting authenticated/anon privileges on new public-schema tables
+-- by default. That default isn't guaranteed on every project (seen
+-- first-hand on a freshly created one, which failed every query against
+-- `staff` with "permission denied for table staff", Postgres error
+-- 42501, despite its RLS policies being otherwise correct) — these
+-- explicit grants make a fresh project behave the same regardless.
+grant select, insert, update, delete on staff to authenticated;
+grant select, insert, update, delete on customers to authenticated;
+grant select, insert, update, delete on services to authenticated;
+grant select, insert, update, delete on appointments to authenticated;
+grant select, insert, update, delete on appointment_services to authenticated;
+
 -- Security-definer helper so role checks don't hit RLS-recursion issues:
 -- it runs as the function's owner, which (as the table's owner) bypasses
 -- staff's own RLS, instead of re-applying the calling user's policies.
