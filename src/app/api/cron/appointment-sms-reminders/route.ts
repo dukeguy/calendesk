@@ -125,15 +125,34 @@ export async function GET(request: Request) {
       await sendSmsWorksMessage({ to: phone, content });
       await supabase
         .from("appointments")
-        .update({ sms_reminder_sent_at: new Date().toISOString() })
+        .update({
+          sms_reminder_sent_at: new Date().toISOString(),
+          sms_reminder_failed_at: null,
+          sms_reminder_failure_reason: null,
+        })
         .eq("id", row.id);
       sent++;
     } catch (err) {
-      // Never let a failed text block anything else — just record it and
-      // leave sms_reminder_sent_at null so it's retried on the next run.
+      // Never let a failed text block anything else — just record it.
+      //
+      // Important: this does NOT get "retried on the next run" the way the
+      // old comment here used to claim. sms_reminder_sent_at is left null,
+      // but this cron only ever looks at a rolling 24h-48h-ahead window, and
+      // that window has moved past this appointment's start_time by the
+      // very next day's run — so it simply drops out of eligibility and
+      // never gets attempted again. Recording the failure here is what
+      // makes that visible (see the "Failed SMS reminders" panel on the
+      // Admin page) rather than it silently never going out.
       const message = err instanceof Error ? err.message : String(err);
       failures.push({ id: row.id, error: message });
       console.error("reminder SMS failed for appointment", row.id, message);
+      await supabase
+        .from("appointments")
+        .update({
+          sms_reminder_failed_at: new Date().toISOString(),
+          sms_reminder_failure_reason: message,
+        })
+        .eq("id", row.id);
     }
   }
 

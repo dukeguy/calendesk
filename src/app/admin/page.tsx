@@ -18,6 +18,7 @@ import {
   UpdateLogEntry,
 } from "@/lib/supabaseClient";
 import { UPDATE_KIND_LABELS, UPDATE_KIND_COLORS, UPDATE_KIND_ORDER } from "@/lib/updateKinds";
+import { retrySmsReminder } from "@/lib/sms/retrySmsReminder";
 
 type ExportRow = {
   start_time: string;
@@ -453,6 +454,129 @@ function SmsSettingsPanel() {
             {saving ? "Saving…" : "Save"}
           </button>
         </>
+      )}
+    </div>
+  );
+}
+
+type FailedSmsRow = {
+  id: string;
+  start_time: string;
+  sms_reminder_failed_at: string;
+  sms_reminder_failure_reason: string | null;
+  customers: { first_name: string; last_name: string | null; phone: string | null } | null;
+};
+
+/** Appointments whose 24-hour reminder text failed to send (e.g. SMS Works
+ * ran out of credits) and were never retried — the cron only ever looks at
+ * a rolling 24h-48h-ahead window, so once an appointment falls out of that
+ * window (by the very next day) a failed send just silently never goes
+ * out. This panel is how that becomes visible, with a one-click way to
+ * send it now instead. Clears itself as each one is retried successfully,
+ * or disappears on its own if the appointment is later cancelled/moved so
+ * it no longer needs a reminder at all. */
+function FailedSmsRemindersPanel() {
+  const [items, setItems] = useState<FailedSmsRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("appointments")
+      .select("id, start_time, sms_reminder_failed_at, sms_reminder_failure_reason, customers:customer_id(first_name,last_name,phone)")
+      .not("sms_reminder_failed_at", "is", null)
+      .is("sms_reminder_sent_at", null)
+      .eq("status", "booked")
+      .order("start_time", { ascending: false })
+      .limit(100);
+
+    if (queryError) setError(queryError.message);
+    else setItems((data ?? []) as unknown as FailedSmsRow[]);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function handleRetry(id: string) {
+    setRetryingId(id);
+    setRowErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+
+    const retryError = await retrySmsReminder(id);
+
+    setRetryingId(null);
+    if (retryError) {
+      setRowErrors((prev) => ({ ...prev, [id]: retryError }));
+    } else {
+      setItems((prev) => prev.filter((item) => item.id !== id));
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Failed SMS reminders</h2>
+      <p style={{ color: "#666", marginTop: -8 }}>
+        These appointments' 24-hour reminder text failed to send (e.g. the account ran out of
+        credits) and, since the reminder job only ever checks a day-or-two-ahead window, won&apos;t
+        be retried on their own. Send one manually below, or it will simply never go out.
+      </p>
+
+      {loading ? (
+        <p>Loading…</p>
+      ) : error ? (
+        <p className="error-text">{error}</p>
+      ) : items.length === 0 ? (
+        <p style={{ color: "#666" }}>None right now.</p>
+      ) : (
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Appointment</th>
+                <th>Customer</th>
+                <th>Phone</th>
+                <th>Failed at</th>
+                <th>Reason</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(item.start_time)}</td>
+                  <td>{item.customers ? customerFullName(item.customers) : "—"}</td>
+                  <td>{item.customers?.phone || "—"}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(item.sms_reminder_failed_at)}</td>
+                  <td style={{ color: "#888", fontSize: 13, maxWidth: 260 }}>
+                    {item.sms_reminder_failure_reason || "—"}
+                    {rowErrors[item.id] && (
+                      <p className="error-text" style={{ marginTop: 4, marginBottom: 0 }}>
+                        Retry failed: {rowErrors[item.id]}
+                      </p>
+                    )}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => handleRetry(item.id)}
+                      disabled={retryingId === item.id}
+                    >
+                      {retryingId === item.id ? "Sending…" : "Retry now"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -1013,6 +1137,7 @@ function AdminExportPageInner() {
         <AnnouncementPanel />
         <EmailSettingsPanel />
         <SmsSettingsPanel />
+        <FailedSmsRemindersPanel />
 
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Export appointments</h2>
