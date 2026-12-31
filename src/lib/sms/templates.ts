@@ -41,12 +41,12 @@ export type SmsReminderDetails = {
 export function reminderSms(d: SmsReminderDetails): string {
   let serviceClause = "appt";
   if (d.serviceNames.length === 1) {
-    serviceClause = `${truncateServiceName(d.serviceNames[0])} appt`;
+    serviceClause = `${d.serviceNames[0]} appt`;
   } else if (d.serviceNames.length > 1) {
-    serviceClause = `appt incl. ${truncateServiceName(d.serviceNames[0])}`;
+    serviceClause = `appt incl. ${d.serviceNames[0]}`;
   }
 
-  return `${BUSINESS_NAME}: your ${serviceClause} is tomorrow at ${formatTime(
+  return `Your ${serviceClause} is tomorrow at ${formatTime(
     d.startTime
   )}. Need to change? Call ${BUSINESS_PHONE} or FB ${FACEBOOK_MESSENGER_URL}`;
 }
