@@ -21,6 +21,24 @@ import { UPDATE_KIND_LABELS, UPDATE_KIND_COLORS, UPDATE_KIND_ORDER } from "@/lib
 import { retrySmsReminder } from "@/lib/sms/retrySmsReminder";
 import { formatTimeOfDay } from "@/lib/shifts";
 
+// Each admin feature used to just be another card in one long scrolling
+// page — this drives the left-hand tab sidebar instead, one tab per
+// feature. Panels stay mounted the whole time (see the `display: none`
+// toggle below rather than conditional rendering) so switching tabs never
+// throws away an in-progress edit, like a half-written announcement or
+// export date range.
+type AdminTab = "announcements" | "emails" | "sms" | "failed-sms" | "export" | "feedback" | "updates";
+
+const ADMIN_TABS: { id: AdminTab; label: string }[] = [
+  { id: "announcements", label: "Announcement banner" },
+  { id: "emails", label: "Customer emails" },
+  { id: "sms", label: "Text reminders" },
+  { id: "failed-sms", label: "Failed SMS reminders" },
+  { id: "export", label: "Export appointments" },
+  { id: "feedback", label: "Feedback" },
+  { id: "updates", label: "Updates" },
+];
+
 type ExportRow = {
   start_time: string;
   staff: { full_name: string } | null;
@@ -1035,6 +1053,7 @@ function UpdatesPanel() {
 }
 
 function AdminExportPageInner() {
+  const [activeTab, setActiveTab] = useState<AdminTab>("announcements");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -1133,57 +1152,88 @@ function AdminExportPageInner() {
   return (
     <>
       <NavBar />
-      <div className="page" style={{ maxWidth: 700 }}>
-        <AnnouncementPanel />
-        <EmailSettingsPanel />
-        <SmsSettingsPanel />
-        <FailedSmsRemindersPanel />
+      <div className="page" style={{ maxWidth: "none" }}>
+        <div className="admin-layout">
+          <nav className="admin-sidebar">
+            {ADMIN_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={activeTab === tab.id ? "active-view" : undefined}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
 
-        <div className="card">
-          <h2 style={{ marginTop: 0 }}>Export appointments</h2>
-          <p style={{ color: "#666", marginTop: -8 }}>
-            Downloads a CSV of every appointment in the chosen date range, one row per service
-            booked — date/time, client, staff, service and price.
-          </p>
+          <div className="admin-content">
+            {/* Every panel stays mounted (just hidden) instead of being
+                conditionally rendered, so switching tabs never loses an
+                in-progress edit in one you've navigated away from. */}
+            <div style={{ display: activeTab === "announcements" ? "block" : "none" }}>
+              <AnnouncementPanel />
+            </div>
+            <div style={{ display: activeTab === "emails" ? "block" : "none" }}>
+              <EmailSettingsPanel />
+            </div>
+            <div style={{ display: activeTab === "sms" ? "block" : "none" }}>
+              <SmsSettingsPanel />
+            </div>
+            <div style={{ display: activeTab === "failed-sms" ? "block" : "none" }}>
+              <FailedSmsRemindersPanel />
+            </div>
+            <div style={{ display: activeTab === "export" ? "block" : "none" }}>
+              <div className="card">
+                <h2 style={{ marginTop: 0 }}>Export appointments</h2>
+                <p style={{ color: "#666", marginTop: -8 }}>
+                  Downloads a CSV of every appointment in the chosen date range, one row per
+                  service booked — date/time, client, staff, service and price.
+                </p>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleExport();
-            }}
-          >
-            <div className="form-grid-2" style={{ maxWidth: 420 }}>
-              <div className="field">
-                <label>From date</label>
-                <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>To date</label>
-                <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleExport();
+                  }}
+                >
+                  <div className="form-grid-2" style={{ maxWidth: 420 }}>
+                    <div className="field">
+                      <label>From date</label>
+                      <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label>To date</label>
+                      <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+                    </div>
+                  </div>
+
+                  {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+                  {lastExportCount != null && (
+                    <p style={{ color: "#166534" }}>
+                      Downloaded {lastExportCount} row{lastExportCount === 1 ? "" : "s"}.
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={exporting || !fromDate || !toDate}
+                    style={{ marginTop: 8 }}
+                  >
+                    {exporting ? "Exporting…" : "Export CSV"}
+                  </button>
+                </form>
               </div>
             </div>
-
-            {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
-            {lastExportCount != null && (
-              <p style={{ color: "#166534" }}>
-                Downloaded {lastExportCount} row{lastExportCount === 1 ? "" : "s"}.
-              </p>
-            )}
-
-            <button
-              type="submit"
-              className="primary"
-              disabled={exporting || !fromDate || !toDate}
-              style={{ marginTop: 8 }}
-            >
-              {exporting ? "Exporting…" : "Export CSV"}
-            </button>
-          </form>
+            <div style={{ display: activeTab === "feedback" ? "block" : "none" }}>
+              <FeedbackPanel />
+            </div>
+            <div style={{ display: activeTab === "updates" ? "block" : "none" }}>
+              <UpdatesPanel />
+            </div>
+          </div>
         </div>
-
-        <FeedbackPanel />
-
-        <UpdatesPanel />
       </div>
     </>
   );

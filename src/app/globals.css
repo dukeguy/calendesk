@@ -284,6 +284,58 @@ a:hover {
   }
 }
 
+/* Admin page: a left-hand tab sidebar (one feature per tab) instead of one
+   long scrolling stack of cards. */
+.admin-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.admin-sidebar {
+  flex: 0 0 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 16px;
+}
+
+.admin-sidebar button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+}
+
+.admin-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Below this, the sidebar becomes a horizontally-scrollable row of tabs
+   above the content instead of a left-hand column — there isn't room for
+   both side by side. */
+@media (max-width: 760px) {
+  .admin-layout {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .admin-sidebar {
+    flex-direction: row;
+    width: 100%;
+    overflow-x: auto;
+    position: static;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-sidebar button {
+    width: auto;
+    white-space: nowrap;
+  }
+}
+
 .card {
   background: #fff;
   border: 1px solid #e5e5e5;
