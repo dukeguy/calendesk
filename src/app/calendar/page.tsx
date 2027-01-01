@@ -3612,6 +3612,21 @@ function CalendarPageInner() {
           </button>
         </div>
 
+        {error && (
+          // A failed save needs to be visible wherever it happens — not just
+          // inside the appointment/block-time forms below (the only other
+          // two places `error` was rendered). A drag or resize save fails
+          // with neither form open, so without this banner that failure was
+          // completely invisible: the event would revert to its old spot
+          // with no explanation at all, looking like a silent, random bug.
+          <p className="error-text" style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0" }}>
+            {error}
+            <button type="button" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </p>
+        )}
+
         {formOpen && (
           <Modal
             title={
