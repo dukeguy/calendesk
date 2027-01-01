@@ -661,6 +661,7 @@ function CalendarPageInner() {
       start_time: string;
       staffName: string | null;
       serviceNames: string[];
+      recurrenceId: string | null;
     }[]
   >([]);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
@@ -897,7 +898,7 @@ function CalendarPageInner() {
     const { data, error } = await supabase
       .from("appointments")
       .select(
-        "id, start_time, staff:staff_id(full_name), appointment_services(position, services:service_id(name))"
+        "id, start_time, recurrence_id, staff:staff_id(full_name), appointment_services(position, services:service_id(name))"
       )
       .eq("customer_id", customerId)
       .eq("status", "booked")
@@ -914,6 +915,7 @@ function CalendarPageInner() {
     type HistoryRow = {
       id: string;
       start_time: string;
+      recurrence_id: string | null;
       staff: { full_name: string } | null;
       appointment_services: {
         position: number | null;
@@ -932,6 +934,7 @@ function CalendarPageInner() {
           .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
           .map((link) => link.services?.name)
           .filter((name): name is string => !!name),
+        recurrenceId: row.recurrence_id,
       }));
 
     setCustomerHistoryAppointments(rows);
@@ -3760,6 +3763,9 @@ function CalendarPageInner() {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
+                      {appt.recurrenceId && (
+                        <span title="Part of a repeating appointment"> 🔁</span>
+                      )}
                     </div>
                     <div style={{ color: "#666", fontSize: 13 }}>
                       {appt.serviceNames.length > 0
