@@ -327,6 +327,12 @@ function computeRepeatStarts(firstStart: Date, frequency: RepeatFrequency, count
   return dates;
 }
 
+// Modals can nest (e.g. the customer-history preview opened from within the
+// new-appointment form). Escape should only close the topmost one — this
+// stack tracks which Modal instance was opened most recently so the others
+// ignore the keypress instead of all closing at once.
+const openModalStack: symbol[] = [];
+
 function Modal({
   title,
   onClose,
@@ -338,13 +344,24 @@ function Modal({
   children: React.ReactNode;
   className?: string;
 }) {
+  const modalId = useRef(Symbol("modal")).current;
+
+  useEffect(() => {
+    openModalStack.push(modalId);
+    return () => {
+      const index = openModalStack.indexOf(modalId);
+      if (index !== -1) openModalStack.splice(index, 1);
+    };
+  }, [modalId]);
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      const isTopmost = openModalStack[openModalStack.length - 1] === modalId;
+      if (e.key === "Escape" && isTopmost) onClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, modalId]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
