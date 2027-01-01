@@ -640,6 +640,12 @@ function CalendarPageInner() {
   // changed, not on every edit.
   const [editingOriginalStart, setEditingOriginalStart] = useState("");
   const [editingOriginalEnd, setEditingOriginalEnd] = useState("");
+  // The service ids selected when the edit form was opened — compared
+  // against the (possibly edited) serviceIds on save so the "what's
+  // changed" email can call out a service swap, and so swapping in a
+  // longer/shorter service (which moves the auto-set end time without
+  // touching the start time) isn't mistaken for a reschedule.
+  const [editingOriginalServiceIds, setEditingOriginalServiceIds] = useState<string[]>([]);
   const [customerSearch, setCustomerSearch] = useState("");
   // Customer search results come straight from the database as the user
   // types — there are thousands of customers, far too many to load and
@@ -1162,6 +1168,7 @@ function CalendarPageInner() {
     setSelectedCustomerBirthday(null);
     setEditingOriginalStart("");
     setEditingOriginalEnd("");
+    setEditingOriginalServiceIds([]);
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds([]);
@@ -1240,6 +1247,7 @@ function CalendarPageInner() {
     setCustomerSearch("");
     setCustomerSearchResults([]);
     setServiceIds(props.serviceIds ?? []);
+    setEditingOriginalServiceIds(props.serviceIds ?? []);
     setServiceKeys((props.serviceIds ?? []).map(() => crypto.randomUUID()));
     setServiceSearch("");
     setStart(ev.start ? toLocalInputValue(ev.start) : "");
@@ -1799,11 +1807,19 @@ function CalendarPageInner() {
       const newEnd = new Date(end);
       const durationMs = newEnd.getTime() - newStart.getTime();
 
-      // Only a genuine date/time change counts as a reschedule — swapping
-      // staff or services on the same slot doesn't get a "rescheduled by"
-      // stamp (or the "moved" email further down).
-      const timeChanged =
-        newStart.toISOString() !== editingOriginalStart || newEnd.toISOString() !== editingOriginalEnd;
+      // Only a genuine change to the START time counts as a reschedule —
+      // the end time alone moving (e.g. because a longer/shorter service
+      // was swapped in) doesn't get a "rescheduled by" stamp or the "moved"
+      // email further down, since the customer's appointment is still at
+      // the same time as far as they're concerned. Swapping staff doesn't
+      // count either.
+      const timeChanged = newStart.toISOString() !== editingOriginalStart;
+      // Whether the set of booked services changed (ignoring reordering) —
+      // used so the "what's changed" email can call this out, and so it's
+      // sent even when only the services changed and the time didn't.
+      const servicesChanged =
+        JSON.stringify([...serviceIds].sort()) !==
+        JSON.stringify([...editingOriginalServiceIds].sort());
       const actor = confirmedBy ?? loggedInStaff;
       const rescheduleStampFields = timeChanged
         ? { rescheduled_by: actor?.id ?? null, rescheduled_at: new Date().toISOString() }
@@ -1994,15 +2010,23 @@ function CalendarPageInner() {
         });
       }
 
-      // Only offer to email about this edit when the date/time actually
-      // changed — not for every tweak (e.g. swapping which services are
-      // booked, or reassigning staff, doesn't need a "rescheduled" email).
-      if (timeChanged && selectedCustomerEmail && !selectedCustomerOptOut && emailSettings.send_moved) {
+      // Only offer to email about this edit when the start time or the
+      // booked services actually changed — not for every tweak (e.g.
+      // reassigning staff doesn't need an email).
+      if (
+        (timeChanged || servicesChanged) &&
+        selectedCustomerEmail &&
+        !selectedCustomerOptOut &&
+        emailSettings.send_moved
+      ) {
         const recurrenceNote =
-          targetIds.length > 1
+          targetIds.length > 1 && timeChanged
             ? "This new time also applies to every later appointment in the series — each keeps its own date."
             : null;
-        if (confirm(`Email ${selectedCustomerName || "the customer"} about this time change?`)) {
+        const promptLabel = timeChanged
+          ? "this time change"
+          : "these changes to the booked services";
+        if (confirm(`Email ${selectedCustomerName || "the customer"} about ${promptLabel}?`)) {
           sendAppointmentEmail({
             kind: "moved",
             to: selectedCustomerEmail,
@@ -2011,7 +2035,12 @@ function CalendarPageInner() {
             serviceNames: selectedServiceSlots.map((s) => s.name),
             startTime: newStart.toISOString(),
             endTime: newEnd.toISOString(),
-            previousStartTime: editingOriginalStart,
+            previousStartTime: timeChanged ? editingOriginalStart : undefined,
+            previousServiceNames: servicesChanged
+              ? editingOriginalServiceIds.map(
+                  (id) => services.find((s) => s.id === id)?.name ?? "Unknown service"
+                )
+              : undefined,
             recurrenceNote,
           });
         }
@@ -2441,13 +2470,19 @@ function CalendarPageInner() {
       staffName?: string;
       services?: { name: string }[];
     };
+    // A pure resize (dragging the end handle) changes only the duration,
+    // not when the appointment starts — that's not a "time change" from
+    // the customer's point of view, so don't offer a "moved" email for it
+    // (it would otherwise show the same start time as both "was" and "now").
+    const startChanged = !oldEvent.start || !event.start || oldEvent.start.getTime() !== event.start.getTime();
     if (
       props.isBlocked ||
       !props.customerEmail ||
       props.contactOptOut ||
       !event.start ||
       !event.end ||
-      !emailSettings.send_moved
+      !emailSettings.send_moved ||
+      !startChanged
     )
       return;
 

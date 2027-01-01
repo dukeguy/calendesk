@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     startTime: body.startTime,
     endTime: body.endTime,
     previousStartTime: body.previousStartTime,
+    previousServiceNames: body.previousServiceNames,
     recurrenceNote: body.recurrenceNote,
   };
 

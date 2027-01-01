@@ -20,7 +20,8 @@ export type AppointmentEmailDetails = {
   serviceNames: string[];
   startTime: string; // ISO
   endTime: string; // ISO
-  previousStartTime?: string; // only for "moved"
+  previousStartTime?: string; // only for "moved" — omitted when the start time didn't change
+  previousServiceNames?: string[]; // only for "moved" — omitted when the services didn't change
   recurrenceNote?: string | null; // e.g. "This repeats weekly" — confirmation only
 };
 
@@ -177,22 +178,75 @@ export function noShowEmail(d: AppointmentEmailDetails): { subject: string; html
   return { subject: "We missed you — appointment marked as a no-show", html };
 }
 
+/** Two service lists are "the same" if they contain the same names,
+ * ignoring order — a pure reorder isn't a change worth emailing about. */
+function sameServiceNames(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sortedA = [...a].sort();
+  const sortedB = [...b].sort();
+  return sortedA.every((name, i) => name === sortedB[i]);
+}
+
 export function movedEmail(d: AppointmentEmailDetails): { subject: string; html: string } {
-  const rows: [string, string][] = [["Service", escapeHtml(serviceList(d.serviceNames))]];
-  if (d.previousStartTime) rows.push(["Was", escapeHtml(formatDateTime(d.previousStartTime))]);
-  rows.push(["Now", `<strong>${escapeHtml(formatDateTime(d.startTime))}</strong>`]);
+  // Only treat these as genuinely changed if the "previous" value is both
+  // present and actually different — belt-and-braces against ever showing
+  // the same time or service list as both "was" and "now", which would
+  // look like a change happened when it didn't.
+  const timeChanged = !!d.previousStartTime && d.previousStartTime !== d.startTime;
+  const servicesChanged =
+    !!d.previousServiceNames && !sameServiceNames(d.previousServiceNames, d.serviceNames);
+
+  // When only one of time/services changed, the plain "Was"/"Now" labels
+  // read fine on their own; when both changed in the same edit, label each
+  // pair so it's clear which "was"/"now" refers to what.
+  const both = timeChanged && servicesChanged;
+  const rows: [string, string][] = [];
+  if (servicesChanged) {
+    rows.push([both ? "Services were" : "Was", escapeHtml(serviceList(d.previousServiceNames!))]);
+    rows.push([
+      both ? "Services now" : "Now",
+      `<strong>${escapeHtml(serviceList(d.serviceNames))}</strong>`,
+    ]);
+  } else {
+    rows.push(["Service", escapeHtml(serviceList(d.serviceNames))]);
+  }
+  if (timeChanged) {
+    rows.push([both ? "Time was" : "Was", escapeHtml(formatDateTime(d.previousStartTime!))]);
+    rows.push([
+      both ? "Time now" : "Now",
+      `<strong>${escapeHtml(formatDateTime(d.startTime))}</strong>`,
+    ]);
+  } else {
+    rows.push(["When", escapeHtml(formatDateTime(d.startTime))]);
+  }
   if (d.staffName) rows.push(["With", escapeHtml(d.staffName)]);
   if (d.recurrenceNote) rows.push(["Note", escapeHtml(d.recurrenceNote)]);
 
+  const heading =
+    timeChanged && servicesChanged
+      ? "Your appointment has been updated"
+      : timeChanged
+      ? "Your appointment has been rescheduled"
+      : "Your appointment has been updated";
+  const intro =
+    timeChanged && servicesChanged
+      ? `Your appointment at ${escapeHtml(BUSINESS_NAME)} has a new time and services.`
+      : timeChanged
+      ? `Your appointment at ${escapeHtml(BUSINESS_NAME)} has been moved to a new time.`
+      : `The services booked for your appointment at ${escapeHtml(BUSINESS_NAME)} have changed.`;
+
   const html = layout(
-    "Your appointment has been rescheduled",
+    heading,
     `<p>Hi ${escapeHtml(d.customerName)},</p>
-     <p>Your appointment at ${escapeHtml(BUSINESS_NAME)} has been moved to a new time.</p>
+     <p>${intro}</p>
      ${detailsTable(rows)}
-     <p>If this new time doesn't work, ${contactPhrase()} and we'll sort out
+     <p>If this doesn't work for you, ${contactPhrase()} and we'll sort out
      something else.</p>`
   );
-  return { subject: `Appointment rescheduled — now ${formatDateTime(d.startTime)}`, html };
+  const subject = timeChanged
+    ? `Appointment rescheduled — now ${formatDateTime(d.startTime)}`
+    : "Your appointment has been updated";
+  return { subject, html };
 }
 
 export function reminderEmail(d: AppointmentEmailDetails): { subject: string; html: string } {
