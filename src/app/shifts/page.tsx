@@ -423,24 +423,36 @@ function ShiftsPageInner() {
               </div>
               <div className="field">
                 <label>Type</label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <input
-                      type="radio"
-                      checked={overrideType === "add"}
-                      onChange={() => setOverrideType("add")}
-                    />
-                    Add — extra working day(s)
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <input
-                      type="radio"
-                      checked={overrideType === "off"}
-                      onChange={() => setOverrideType("off")}
-                    />
-                    Off — not working
-                  </label>
-                </div>
+                <table>
+                  <tbody>
+                    <tr
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setOverrideType("add")}
+                    >
+                      <td style={{ width: 28 }}>
+                        <input
+                          type="radio"
+                          checked={overrideType === "add"}
+                          onChange={() => setOverrideType("add")}
+                        />
+                      </td>
+                      <td>Add — extra working day(s)</td>
+                    </tr>
+                    <tr
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setOverrideType("off")}
+                    >
+                      <td style={{ width: 28 }}>
+                        <input
+                          type="radio"
+                          checked={overrideType === "off"}
+                          onChange={() => setOverrideType("off")}
+                        />
+                      </td>
+                      <td>Off — not working</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
               <div className="form-grid-2">
                 <div className="field">

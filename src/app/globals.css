@@ -302,7 +302,8 @@ textarea {
 /* A checkbox isn't a text field — without this it inherits width: 100%
    above and stretches to fill its row, shoving its label text far away
    from the box instead of sitting right next to it. */
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: auto;
   flex-shrink: 0;
 }
