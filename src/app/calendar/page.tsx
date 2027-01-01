@@ -2928,10 +2928,15 @@ function CalendarPageInner() {
     s.name.toLowerCase().includes(trimmedServiceSearch.toLowerCase())
   );
   // Nothing typed yet — rather than an empty box waiting for input, show
-  // the first few services (same order as the Services page, i.e. however
-  // the salon has them sorted — normally most-booked-first) so the common
-  // ones are one click away.
-  const suggestedServices = trimmedServiceSearch.length === 0 ? availableToAdd.slice(0, 5) : null;
+  // the top couple of services *in each category* (same order as the
+  // Services page, i.e. however the salon has them sorted — normally
+  // most-booked-first within a category), so every category gets a look-in
+  // rather than a flat top-5 overall potentially being swallowed by
+  // whichever category happens to sort first.
+  const suggestedServices =
+    trimmedServiceSearch.length === 0
+      ? groupByCategory(availableToAdd).flatMap((g) => g.items.slice(0, 2))
+      : null;
   const groupedSearchResults = groupByCategory(suggestedServices ?? searchResults);
 
   // One entry per booked instance of a service — serviceIds can repeat
