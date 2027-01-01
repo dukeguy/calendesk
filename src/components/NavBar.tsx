@@ -20,9 +20,12 @@ export default function NavBar() {
 
   // Pages don't show their own title anymore — the current page is shown
   // by highlighting its entry here instead.
-  function linkClass(href: string) {
+  function linkClass(href: string, adminOnly = false) {
     const active = pathname === href || pathname?.startsWith(`${href}/`);
-    return active ? "navbar-link active" : "navbar-link";
+    let className = "navbar-link";
+    if (adminOnly) className += " admin-only";
+    if (active) className += " active";
+    return className;
   }
 
   async function handleSignOut() {
@@ -60,17 +63,17 @@ export default function NavBar() {
           Waitlist
         </Link>
         {isAdmin && (
-          <Link href="/staff" className={linkClass("/staff")} onClick={() => setMenuOpen(false)}>
+          <Link href="/staff" className={linkClass("/staff", true)} onClick={() => setMenuOpen(false)}>
             Staff
           </Link>
         )}
         {isAdmin && (
-          <Link href="/services" className={linkClass("/services")} onClick={() => setMenuOpen(false)}>
+          <Link href="/services" className={linkClass("/services", true)} onClick={() => setMenuOpen(false)}>
             Services
           </Link>
         )}
         {isAdmin && (
-          <Link href="/shifts" className={linkClass("/shifts")} onClick={() => setMenuOpen(false)}>
+          <Link href="/shifts" className={linkClass("/shifts", true)} onClick={() => setMenuOpen(false)}>
             Shifts
           </Link>
         )}
@@ -78,7 +81,7 @@ export default function NavBar() {
           Updates
         </Link>
         {isAdmin && (
-          <Link href="/admin" className={linkClass("/admin")} onClick={() => setMenuOpen(false)}>
+          <Link href="/admin" className={linkClass("/admin", true)} onClick={() => setMenuOpen(false)}>
             Admin
           </Link>
         )}

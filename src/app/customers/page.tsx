@@ -886,7 +886,10 @@ function CustomersPageInner() {
                       checked={blocked}
                       onChange={(e) => setBlocked(e.target.checked)}
                     />
-                    Blocked — can&rsquo;t be booked into any new appointment
+                    Blocked — can&rsquo;t be booked into any new appointment{" "}
+                    <span style={{ color: "#6d28d9", fontSize: 12, fontWeight: 600 }}>
+                      Admin only
+                    </span>
                   </label>
                 </div>
               )}
