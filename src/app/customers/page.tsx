@@ -17,6 +17,7 @@ import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { logKioskAction } from "@/lib/logKioskAction";
 import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { summarizeServiceNames } from "@/lib/serviceNameSummary";
+import { toProperCase } from "@/lib/textCase";
 
 const PAGE_SIZE = 50;
 const PAST_PAGE_SIZE = 20;
@@ -423,8 +424,8 @@ function CustomersPageInner() {
     setPinOpen(false);
 
     const payload = {
-      first_name: firstName,
-      last_name: lastName || null,
+      first_name: toProperCase(firstName.trim()),
+      last_name: lastName.trim() ? toProperCase(lastName.trim()) : null,
       email: email || null,
       phone: phone || null,
       notes: notes || null,

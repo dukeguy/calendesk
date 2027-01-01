@@ -31,6 +31,7 @@ import { logKioskAction } from "@/lib/logKioskAction";
 import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { getCategoryColor, getCategoryTextColor, groupByCategory } from "@/lib/categories";
 import { summarizeServiceNames } from "@/lib/serviceNameSummary";
+import { toProperCase } from "@/lib/textCase";
 import {
   DAY_NAMES_SHORT,
   addDays,
@@ -1068,8 +1069,8 @@ function CalendarPageInner() {
     setPinFor(null);
 
     const payload = {
-      first_name: newCustomerFirst.trim(),
-      last_name: newCustomerLast.trim() || null,
+      first_name: toProperCase(newCustomerFirst.trim()),
+      last_name: newCustomerLast.trim() ? toProperCase(newCustomerLast.trim()) : null,
       phone: newCustomerPhone.trim() || null,
       email: newCustomerEmail.trim() || null,
       notes: newCustomerNotes.trim() || null,
