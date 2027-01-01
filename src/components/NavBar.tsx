@@ -62,6 +62,9 @@ export default function NavBar() {
         <Link href="/waitlist" className={linkClass("/waitlist")} onClick={() => setMenuOpen(false)}>
           Waitlist
         </Link>
+        <Link href="/issues" className={linkClass("/issues")} onClick={() => setMenuOpen(false)}>
+          Issues
+        </Link>
         {isAdmin && (
           <Link href="/staff" className={linkClass("/staff", true)} onClick={() => setMenuOpen(false)}>
             Staff

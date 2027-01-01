@@ -1,4 +1,5 @@
 import { ShiftOverride, Staff, WeeklyShift } from "@/lib/supabaseClient";
+import { getUkBankHoliday } from "@/lib/bankHolidays";
 
 export const DAY_NAMES = [
   "Sunday",
@@ -53,7 +54,7 @@ export function formatTimeOfDay(date: Date): string {
 
 export type EffectiveShift =
   | { working: true; start: string; end: string; source: "override" | "weekly" }
-  | { working: false; source: "override" | "weekly" | "none" };
+  | { working: false; source: "override" | "weekly" | "none" | "holiday"; holidayName?: string };
 
 export const CYCLE_LENGTHS = [1, 2, 3, 4];
 
@@ -80,10 +81,13 @@ export function cycleWeekForDate(date: Date, cycleWeeks: number, anchorDate: str
 /**
  * Works out whether a staff member is on shift on a given date, and their
  * hours if so. A one-off override (add or off) for that date always wins
- * over the recurring weekly schedule; if more than one override matches the
- * same date (shouldn't normally happen), the most recently created one wins.
- * The recurring schedule itself can rotate over 1–4 weeks (staff.shift_cycle_weeks),
- * counted from staff.shift_cycle_anchor.
+ * over everything else; if more than one override matches the same date
+ * (shouldn't normally happen), the most recently created one wins. Next, a
+ * UK bank holiday (see bankHolidays.ts) counts as everyone being off by
+ * default — an explicit "add" override still lets an admin roster someone
+ * on for a holiday that's open. Failing both of those, the recurring weekly
+ * schedule applies, which can itself rotate over 1–4 weeks
+ * (staff.shift_cycle_weeks), counted from staff.shift_cycle_anchor.
  */
 export function getEffectiveShift(
   staffMember: Pick<Staff, "id" | "shift_cycle_weeks" | "shift_cycle_anchor">,
@@ -104,6 +108,11 @@ export function getEffectiveShift(
       return { working: false, source: "override" };
     }
     return { working: true, start: o.start_time!, end: o.end_time!, source: "override" };
+  }
+
+  const holiday = getUkBankHoliday(date);
+  if (holiday) {
+    return { working: false, source: "holiday", holidayName: holiday.name };
   }
 
   const cycleWeek = cycleWeekForDate(

@@ -4156,6 +4156,8 @@ function CalendarPageInner() {
                             <div style={{ fontSize: 11, color: "#999", marginBottom: 4 }}>
                               {shift.working
                                 ? `${formatTimeLabel(shift.start)}–${formatTimeLabel(shift.end)}`
+                                : shift.source === "holiday"
+                                ? `Off (${shift.holidayName})`
                                 : "Off"}
                             </div>
                             {dayEvents.map((e) => renderWeekGridEvent(e))}
