@@ -429,11 +429,17 @@ function CalendarPageInner() {
     | "add_customer"
     | null
   >(null);
-  // Stashed drag/resize info while a kiosk PIN is pending — needed either to
-  // commit the write once confirmed, or to call .revert() and snap the event
-  // back to where it was if the PIN prompt is cancelled.
+  // Stashed drag/resize info while a confirm step or kiosk PIN is pending —
+  // needed either to commit the write once confirmed, or to call .revert()
+  // and snap the event back to where it was if cancelled.
   const [pendingDropInfo, setPendingDropInfo] = useState<EventDropArg | null>(null);
   const [pendingResizeInfo, setPendingResizeInfo] = useState<EventResizeDoneArg | null>(null);
+  // In-app confirm dialogs for drag/resize, replacing window.confirm() — on
+  // iPad/mobile Safari, confirm() called from a touch-drag release can
+  // silently return false without ever showing, which looked like "dragging
+  // sometimes just snaps back with no confirmation at all".
+  const [dragConfirmMessage, setDragConfirmMessage] = useState<string | null>(null);
+  const [resizeConfirmMessage, setResizeConfirmMessage] = useState<string | null>(null);
 
   // Zoom level (grid minutes per slot) and the current month/week/day view,
   // remembered per browser. Rendering of the calendar is held back (via
@@ -2470,7 +2476,7 @@ function CalendarPageInner() {
     return id && id !== "unassigned" ? id : null;
   }
 
-  async function handleEventDrop(dropInfo: EventDropArg) {
+  function handleEventDrop(dropInfo: EventDropArg) {
     const { event } = dropInfo;
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
 
@@ -2491,22 +2497,36 @@ function CalendarPageInner() {
       : oldStaffId !== newStaffId
       ? `Reassign this appointment to ${newStaffName}, at ${timeText}?`
       : `Reschedule this appointment to ${timeText}?`;
-    if (!confirm(confirmMessage)) {
-      dropInfo.revert();
-      return;
-    }
+
+    // Use an in-app confirm dialog rather than window.confirm() — on iPad/
+    // mobile Safari a confirm() fired from a touch-drag release can return
+    // false without ever showing a dialog, silently reverting the drag.
+    setPendingDropInfo(dropInfo);
+    setDragConfirmMessage(confirmMessage);
+  }
+
+  function confirmEventDrop() {
+    setDragConfirmMessage(null);
+    const dropInfo = pendingDropInfo;
+    if (!dropInfo) return;
 
     // A kiosk device has no personal login — a real staff member must
     // confirm this move with their own PIN before it's saved. Hang on to
     // dropInfo so the PIN modal can either commit the write or, if it's
     // cancelled, revert the event back to where it was dragged from.
     if (isKiosk) {
-      setPendingDropInfo(dropInfo);
       setPinFor("drag");
       return;
     }
 
-    await performEventDrop(dropInfo);
+    setPendingDropInfo(null);
+    performEventDrop(dropInfo);
+  }
+
+  function cancelEventDrop() {
+    setDragConfirmMessage(null);
+    pendingDropInfo?.revert();
+    setPendingDropInfo(null);
   }
 
   async function performEventDrop(dropInfo: EventDropArg, confirmedBy?: Staff) {
@@ -2569,7 +2589,7 @@ function CalendarPageInner() {
     }
   }
 
-  async function handleEventResize(resizeInfo: EventResizeDoneArg) {
+  function handleEventResize(resizeInfo: EventResizeDoneArg) {
     const { event } = resizeInfo;
     const props = event.extendedProps as { isBlocked?: boolean; blockedId?: string };
 
@@ -2579,19 +2599,32 @@ function CalendarPageInner() {
     const confirmMessage = props.isBlocked
       ? `Resize this blocked time? It will now run until ${event.end ? formatAuditDateTime(event.end.toISOString()) : "the new end time"}.`
       : `Reschedule this appointment? It will now run until ${event.end ? formatAuditDateTime(event.end.toISOString()) : "the new end time"}.`;
-    if (!confirm(confirmMessage)) {
-      resizeInfo.revert();
-      return;
-    }
+
+    // Same in-app confirm dialog as the drag handler, for the same reason —
+    // window.confirm() can silently no-op on a touch release.
+    setPendingResizeInfo(resizeInfo);
+    setResizeConfirmMessage(confirmMessage);
+  }
+
+  function confirmEventResize() {
+    setResizeConfirmMessage(null);
+    const resizeInfo = pendingResizeInfo;
+    if (!resizeInfo) return;
 
     // Same kiosk PIN gating as the drag handler above.
     if (isKiosk) {
-      setPendingResizeInfo(resizeInfo);
       setPinFor("resize");
       return;
     }
 
-    await performEventResize(resizeInfo);
+    setPendingResizeInfo(null);
+    performEventResize(resizeInfo);
+  }
+
+  function cancelEventResize() {
+    setResizeConfirmMessage(null);
+    pendingResizeInfo?.revert();
+    setPendingResizeInfo(null);
   }
 
   async function performEventResize(resizeInfo: EventResizeDoneArg, confirmedBy?: Staff) {
@@ -3617,6 +3650,34 @@ function CalendarPageInner() {
                 </button>
               </div>
             </form>
+          </Modal>
+        )}
+
+        {dragConfirmMessage && (
+          <Modal title="Confirm move" onClose={cancelEventDrop}>
+            <p style={{ color: "#444" }}>{dragConfirmMessage}</p>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" className="primary" onClick={confirmEventDrop}>
+                Confirm
+              </button>
+              <button type="button" onClick={cancelEventDrop}>
+                Cancel
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {resizeConfirmMessage && (
+          <Modal title="Confirm resize" onClose={cancelEventResize}>
+            <p style={{ color: "#444" }}>{resizeConfirmMessage}</p>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" className="primary" onClick={confirmEventResize}>
+                Confirm
+              </button>
+              <button type="button" onClick={cancelEventResize}>
+                Cancel
+              </button>
+            </div>
           </Modal>
         )}
 
