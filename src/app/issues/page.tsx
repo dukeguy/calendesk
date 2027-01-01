@@ -44,16 +44,20 @@ type AcknowledgementRow = IssueAcknowledgement & {
   staff: { full_name: string } | null;
 };
 
+type IssueReasonType = "holiday" | "override" | "none";
+
 type Issue = {
   id: string;
   date: Date;
   startTime: string;
   endTime: string;
+  staffId: string;
   staffName: string;
   customerName: string;
   customerPhone: string | null;
   serviceSummary: string;
   reason: string;
+  reasonType: IssueReasonType;
   acknowledgement: AcknowledgementRow | null;
 };
 
@@ -63,6 +67,12 @@ const FILTER_LABELS: Record<IssueFilter, string> = {
   live: "Live",
   acknowledged: "Acknowledged",
   all: "All",
+};
+
+const REASON_TYPE_LABELS: Record<IssueReasonType, string> = {
+  holiday: "UK bank holiday",
+  override: "Marked as off",
+  none: "Not scheduled that day",
 };
 
 function serviceSummary(row: AppointmentRow): string {
@@ -103,6 +113,10 @@ function IssuesPageInner() {
   const [showPast, setShowPast] = useState(false);
   const [filter, setFilter] = useState<IssueFilter>("live");
   const [actioningId, setActioningId] = useState<string | null>(null);
+  const [staffFilter, setStaffFilter] = useState<string>("all");
+  const [reasonTypeFilter, setReasonTypeFilter] = useState<IssueReasonType | "all">("all");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [serviceQuery, setServiceQuery] = useState("");
 
   async function load() {
     setLoading(true);
@@ -206,12 +220,16 @@ function IssuesPageInner() {
       if (shift.working) continue;
 
       let reason: string;
+      let reasonType: IssueReasonType;
       if (shift.source === "holiday") {
         reason = `UK bank holiday – ${shift.holidayName}`;
+        reasonType = "holiday";
       } else if (shift.source === "override") {
         reason = `${staffMember.full_name} is marked as off that day`;
+        reasonType = "override";
       } else {
         reason = `${staffMember.full_name} isn't scheduled to work that day`;
+        reasonType = "none";
       }
 
       list.push({
@@ -219,11 +237,13 @@ function IssuesPageInner() {
         date,
         startTime: row.start_time,
         endTime: row.end_time,
+        staffId: staffMember.id,
         staffName: staffMember.full_name,
         customerName: row.customers ? customerFullName(row.customers) : "Unknown customer",
         customerPhone: row.customers?.phone ?? null,
         serviceSummary: serviceSummary(row),
         reason,
+        reasonType,
         acknowledgement: ackByAppointment.get(row.id) ?? null,
       });
     }
@@ -233,11 +253,47 @@ function IssuesPageInner() {
   }, [appointments, staff, weeklyShifts, overrides, acknowledgements, showPast]);
 
   const liveCount = allIssues.filter((i) => !i.acknowledgement).length;
+
+  const staffWithIssues = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const issue of allIssues) byId.set(issue.staffId, issue.staffName);
+    return Array.from(byId.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allIssues]);
+
+  const hasColumnFilters =
+    staffFilter !== "all" || reasonTypeFilter !== "all" || customerQuery.trim() !== "" || serviceQuery.trim() !== "";
+
+  function clearColumnFilters() {
+    setStaffFilter("all");
+    setReasonTypeFilter("all");
+    setCustomerQuery("");
+    setServiceQuery("");
+  }
+
   const issues = useMemo(() => {
-    if (filter === "live") return allIssues.filter((i) => !i.acknowledgement);
-    if (filter === "acknowledged") return allIssues.filter((i) => i.acknowledgement);
-    return allIssues;
-  }, [allIssues, filter]);
+    let list = allIssues;
+    if (filter === "live") list = list.filter((i) => !i.acknowledgement);
+    else if (filter === "acknowledged") list = list.filter((i) => i.acknowledgement);
+
+    if (staffFilter !== "all") list = list.filter((i) => i.staffId === staffFilter);
+    if (reasonTypeFilter !== "all") list = list.filter((i) => i.reasonType === reasonTypeFilter);
+    const customerNeedle = customerQuery.trim().toLowerCase();
+    if (customerNeedle) {
+      list = list.filter(
+        (i) =>
+          i.customerName.toLowerCase().includes(customerNeedle) ||
+          (i.customerPhone ?? "").toLowerCase().includes(customerNeedle)
+      );
+    }
+    const serviceNeedle = serviceQuery.trim().toLowerCase();
+    if (serviceNeedle) {
+      list = list.filter((i) => i.serviceSummary.toLowerCase().includes(serviceNeedle));
+    }
+
+    return list;
+  }, [allIssues, filter, staffFilter, reasonTypeFilter, customerQuery, serviceQuery]);
 
   return (
     <>
@@ -275,12 +331,63 @@ function IssuesPageInner() {
 
         {error && <div className="card" style={{ color: "#c0392b" }}>{error}</div>}
 
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 14, flexWrap: "wrap", margin: "12px 0" }}>
+          <div>
+            <label style={{ display: "block", fontSize: 12, color: "#666", marginBottom: 4 }}>Staff</label>
+            <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
+              <option value="all">All staff</option>
+              {staffWithIssues.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, color: "#666", marginBottom: 4 }}>Reason</label>
+            <select
+              value={reasonTypeFilter}
+              onChange={(e) => setReasonTypeFilter(e.target.value as IssueReasonType | "all")}
+            >
+              <option value="all">All reasons</option>
+              {(Object.keys(REASON_TYPE_LABELS) as IssueReasonType[]).map((rt) => (
+                <option key={rt} value={rt}>
+                  {REASON_TYPE_LABELS[rt]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, color: "#666", marginBottom: 4 }}>Customer</label>
+            <input
+              value={customerQuery}
+              onChange={(e) => setCustomerQuery(e.target.value)}
+              placeholder="Name or phone…"
+              style={{ minWidth: 160 }}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, color: "#666", marginBottom: 4 }}>Service</label>
+            <input
+              value={serviceQuery}
+              onChange={(e) => setServiceQuery(e.target.value)}
+              placeholder="Service name…"
+              style={{ minWidth: 160 }}
+            />
+          </div>
+          {hasColumnFilters && (
+            <button type="button" onClick={clearColumnFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+
         {loading ? (
           <p>Loading…</p>
         ) : issues.length === 0 ? (
           <div className="card">
             No {filter === "all" ? "" : `${FILTER_LABELS[filter].toLowerCase()} `}issues found
-            {showPast ? "" : " from today onwards"}. Nice and tidy.
+            {hasColumnFilters ? " matching these filters" : showPast ? "" : " from today onwards"}. Nice and tidy.
           </div>
         ) : (
           <div className="card table-scroll">
