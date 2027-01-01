@@ -293,7 +293,6 @@ function IssuesPageInner() {
                   <th>Customer</th>
                   <th>Service</th>
                   <th>Reason</th>
-                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -311,7 +310,7 @@ function IssuesPageInner() {
                       )}
                     </td>
                     <td>{issue.serviceSummary || "—"}</td>
-                    <td>
+                    <td style={{ minWidth: 200 }}>
                       <span
                         style={{
                           display: "inline-block",
@@ -332,25 +331,25 @@ function IssuesPageInner() {
                           {formatDateTime(issue.acknowledgement.acknowledged_at)}
                         </div>
                       )}
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      {issue.acknowledgement ? (
-                        <button
-                          type="button"
-                          disabled={actioningId === issue.id}
-                          onClick={() => unacknowledge(issue.id)}
-                        >
-                          Unacknowledge
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={actioningId === issue.id}
-                          onClick={() => acknowledge(issue.id)}
-                        >
-                          Acknowledge
-                        </button>
-                      )}
+                      <div style={{ marginTop: 6 }}>
+                        {issue.acknowledgement ? (
+                          <button
+                            type="button"
+                            disabled={actioningId === issue.id}
+                            onClick={() => unacknowledge(issue.id)}
+                          >
+                            Unacknowledge
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={actioningId === issue.id}
+                            onClick={() => acknowledge(issue.id)}
+                          >
+                            Acknowledge
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
