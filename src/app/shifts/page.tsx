@@ -206,7 +206,7 @@ function ShiftsPageInner() {
 
   function openOverrideForm() {
     setError(null);
-    setOverrideStaffId(staff[0]?.id ?? "");
+    setOverrideStaffId("");
     setOverrideType("add");
     const today = new Date().toISOString().slice(0, 10);
     setOverrideStartDate(today);
@@ -414,6 +414,7 @@ function ShiftsPageInner() {
               <div className="field">
                 <label>Staff</label>
                 <select value={overrideStaffId} onChange={(e) => setOverrideStaffId(e.target.value)}>
+                  <option value="">Select staff…</option>
                   {staff.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.full_name}
