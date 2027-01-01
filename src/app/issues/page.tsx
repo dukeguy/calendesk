@@ -8,8 +8,10 @@ import {
   Staff,
   WeeklyShift,
   ShiftOverride,
+  IssueAcknowledgement,
   customerFullName,
 } from "@/lib/supabaseClient";
+import { useCurrentStaff } from "@/lib/useCurrentStaff";
 import { getEffectiveShift, isoDate } from "@/lib/shifts";
 
 // The first kind of "issue" this page knows about: a booked appointment
@@ -19,6 +21,12 @@ import { getEffectiveShift, isoDate } from "@/lib/shifts";
 // issue types can be added here over time (each just needs its own
 // detection pass below, feeding the same flat `issues` list), without
 // staff having to learn a new place to look for each one.
+//
+// Some of these are expected and fine (a regular double-booking-on-a-
+// holiday that the salon is happy to honour) — "acknowledge" records that a
+// staff member has looked at this specific appointment and signed off on
+// it, so it drops out of the default "Live" view without needing to be
+// deleted or rebooked. See issue_acknowledgements (migration 031).
 
 type AppointmentRow = {
   id: string;
@@ -32,6 +40,10 @@ type AppointmentRow = {
   appointment_services: { position: number; services: { name: string } | null }[];
 };
 
+type AcknowledgementRow = IssueAcknowledgement & {
+  staff: { full_name: string } | null;
+};
+
 type Issue = {
   id: string;
   date: Date;
@@ -42,6 +54,15 @@ type Issue = {
   customerPhone: string | null;
   serviceSummary: string;
   reason: string;
+  acknowledgement: AcknowledgementRow | null;
+};
+
+type IssueFilter = "live" | "acknowledged" | "all";
+
+const FILTER_LABELS: Record<IssueFilter, string> = {
+  live: "Live",
+  acknowledged: "Acknowledged",
+  all: "All",
 };
 
 function serviceSummary(row: AppointmentRow): string {
@@ -61,30 +82,46 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
 }
 
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 function IssuesPageInner() {
+  const { staff: loggedInStaff } = useCurrentStaff();
   const [staff, setStaff] = useState<Staff[]>([]);
   const [weeklyShifts, setWeeklyShifts] = useState<WeeklyShift[]>([]);
   const [overrides, setOverrides] = useState<ShiftOverride[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
+  const [acknowledgements, setAcknowledgements] = useState<AcknowledgementRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [filter, setFilter] = useState<IssueFilter>("live");
+  const [actioningId, setActioningId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
 
-    const [staffRes, weeklyRes, overridesRes] = await Promise.all([
+    const [staffRes, weeklyRes, overridesRes, ackRes] = await Promise.all([
       supabase.from("staff").select("*").order("position"),
       supabase.from("staff_weekly_shifts").select("*"),
       supabase.from("staff_shift_overrides").select("*"),
+      supabase.from("issue_acknowledgements").select("*, staff:acknowledged_by_staff_id(full_name)"),
     ]);
     if (staffRes.error) { setError(staffRes.error.message); setLoading(false); return; }
     if (weeklyRes.error) { setError(weeklyRes.error.message); setLoading(false); return; }
     if (overridesRes.error) { setError(overridesRes.error.message); setLoading(false); return; }
+    if (ackRes.error) { setError(ackRes.error.message); setLoading(false); return; }
     setStaff((staffRes.data ?? []) as Staff[]);
     setWeeklyShifts((weeklyRes.data ?? []) as WeeklyShift[]);
     setOverrides((overridesRes.data ?? []) as ShiftOverride[]);
+    setAcknowledgements((ackRes.data ?? []) as unknown as AcknowledgementRow[]);
 
     // Same .range() paging as the Calendar page's own appointment fetch —
     // Supabase caps/truncates a single unranged request at 1000 rows, so
@@ -120,8 +157,40 @@ function IssuesPageInner() {
     load();
   }, []);
 
-  const issues = useMemo<Issue[]>(() => {
+  async function acknowledge(appointmentId: string) {
+    setActioningId(appointmentId);
+    const { data, error: ackError } = await supabase
+      .from("issue_acknowledgements")
+      .upsert({ appointment_id: appointmentId, acknowledged_by_staff_id: loggedInStaff?.id ?? null }, { onConflict: "appointment_id" })
+      .select("*, staff:acknowledged_by_staff_id(full_name)")
+      .single();
+    if (ackError) {
+      setError(ackError.message);
+      setActioningId(null);
+      return;
+    }
+    setAcknowledgements((prev) => [...prev.filter((a) => a.appointment_id !== appointmentId), data as unknown as AcknowledgementRow]);
+    setActioningId(null);
+  }
+
+  async function unacknowledge(appointmentId: string) {
+    setActioningId(appointmentId);
+    const { error: deleteError } = await supabase
+      .from("issue_acknowledgements")
+      .delete()
+      .eq("appointment_id", appointmentId);
+    if (deleteError) {
+      setError(deleteError.message);
+      setActioningId(null);
+      return;
+    }
+    setAcknowledgements((prev) => prev.filter((a) => a.appointment_id !== appointmentId));
+    setActioningId(null);
+  }
+
+  const allIssues = useMemo<Issue[]>(() => {
     const staffById = new Map(staff.map((s) => [s.id, s]));
+    const ackByAppointment = new Map(acknowledgements.map((a) => [a.appointment_id, a]));
     const today = isoDate(new Date());
     const list: Issue[] = [];
 
@@ -155,28 +224,53 @@ function IssuesPageInner() {
         customerPhone: row.customers?.phone ?? null,
         serviceSummary: serviceSummary(row),
         reason,
+        acknowledgement: ackByAppointment.get(row.id) ?? null,
       });
     }
 
     list.sort((a, b) => a.startTime.localeCompare(b.startTime));
     return list;
-  }, [appointments, staff, weeklyShifts, overrides, showPast]);
+  }, [appointments, staff, weeklyShifts, overrides, acknowledgements, showPast]);
+
+  const liveCount = allIssues.filter((i) => !i.acknowledgement).length;
+  const issues = useMemo(() => {
+    if (filter === "live") return allIssues.filter((i) => !i.acknowledgement);
+    if (filter === "acknowledged") return allIssues.filter((i) => i.acknowledgement);
+    return allIssues;
+  }, [allIssues, filter]);
 
   return (
     <>
       <NavBar />
       <div className="page">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-          <h2 style={{ margin: 0 }}>Issues</h2>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>
-            <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} />
-            Show past issues too
-          </label>
+          <h2 style={{ margin: 0 }}>
+            Issues{liveCount > 0 && <span style={{ color: "#c0392b" }}> ({liveCount} live)</span>}
+          </h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>
+              <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} />
+              Show past issues too
+            </label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {(["live", "acknowledged", "all"] as IssueFilter[]).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={filter === f ? "active-view" : undefined}
+                  onClick={() => setFilter(f)}
+                >
+                  {FILTER_LABELS[f]}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <p style={{ color: "#666", marginTop: 8 }}>
           Bookings that land on a day their staff member isn&apos;t actually working — a day off, a UK bank
-          holiday, or simply outside their weekly schedule. More kinds of issue may show up here over time.
+          holiday, or simply outside their weekly schedule. Acknowledge one you&apos;re happy to leave as-is so
+          it drops out of the default Live view. More kinds of issue may show up here over time.
         </p>
 
         {error && <div className="card" style={{ color: "#c0392b" }}>{error}</div>}
@@ -184,7 +278,10 @@ function IssuesPageInner() {
         {loading ? (
           <p>Loading…</p>
         ) : issues.length === 0 ? (
-          <div className="card">No issues found{showPast ? "" : " from today onwards"}. Nice and tidy.</div>
+          <div className="card">
+            No {filter === "all" ? "" : `${FILTER_LABELS[filter].toLowerCase()} `}issues found
+            {showPast ? "" : " from today onwards"}. Nice and tidy.
+          </div>
         ) : (
           <div className="card table-scroll">
             <table>
@@ -196,11 +293,12 @@ function IssuesPageInner() {
                   <th>Customer</th>
                   <th>Service</th>
                   <th>Reason</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {issues.map((issue) => (
-                  <tr key={issue.id}>
+                  <tr key={issue.id} style={issue.acknowledgement ? { opacity: 0.6 } : undefined}>
                     <td style={{ whiteSpace: "nowrap" }}>{formatDate(issue.date)}</td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       {formatTime(issue.startTime)}–{formatTime(issue.endTime)}
@@ -228,6 +326,31 @@ function IssuesPageInner() {
                       >
                         {issue.reason}
                       </span>
+                      {issue.acknowledgement && (
+                        <div style={{ fontSize: 12, color: "#999", marginTop: 4 }}>
+                          Acknowledged by {issue.acknowledgement.staff?.full_name ?? "someone"} on{" "}
+                          {formatDateTime(issue.acknowledgement.acknowledged_at)}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {issue.acknowledgement ? (
+                        <button
+                          type="button"
+                          disabled={actioningId === issue.id}
+                          onClick={() => unacknowledge(issue.id)}
+                        >
+                          Unacknowledge
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={actioningId === issue.id}
+                          onClick={() => acknowledge(issue.id)}
+                        >
+                          Acknowledge
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

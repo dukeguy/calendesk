@@ -91,6 +91,16 @@ export type WaitlistEntry = {
   resolved_by_staff_id: string | null;
 };
 
+// A staff sign-off on a flagged appointment from the Issues page ("we know
+// about this clash and we're fine with it"). One row per appointment —
+// deleting the row is how an issue goes back to being "live" again.
+export type IssueAcknowledgement = {
+  id: string;
+  appointment_id: string;
+  acknowledged_at: string;
+  acknowledged_by_staff_id: string | null;
+};
+
 export type Service = {
   id: string;
   name: string;
