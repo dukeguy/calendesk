@@ -92,7 +92,7 @@ function ShiftsPageInner() {
   // One-off "add shift" form
   const [overrideFormOpen, setOverrideFormOpen] = useState(false);
   const [overrideStaffId, setOverrideStaffId] = useState("");
-  const [overrideType, setOverrideType] = useState<"add" | "off">("add");
+  const [overrideType, setOverrideType] = useState<"add" | "off">("off");
   const [overrideStartDate, setOverrideStartDate] = useState("");
   const [overrideEndDate, setOverrideEndDate] = useState("");
   const [overrideStartTime, setOverrideStartTime] = useState(DEFAULT_START);
@@ -207,7 +207,7 @@ function ShiftsPageInner() {
   function openOverrideForm() {
     setError(null);
     setOverrideStaffId("");
-    setOverrideType("add");
+    setOverrideType("off");
     const today = new Date().toISOString().slice(0, 10);
     setOverrideStartDate(today);
     setOverrideEndDate(today);
@@ -428,20 +428,6 @@ function ShiftsPageInner() {
                   <tbody>
                     <tr
                       style={{ cursor: "pointer" }}
-                      onClick={() => setOverrideType("add")}
-                    >
-                      <td style={{ width: 28, verticalAlign: "top" }}>
-                        <input
-                          type="radio"
-                          checked={overrideType === "add"}
-                          onChange={() => setOverrideType("add")}
-                          style={{ marginTop: 3 }}
-                        />
-                      </td>
-                      <td style={{ verticalAlign: "top" }}>Add — extra working day(s)</td>
-                    </tr>
-                    <tr
-                      style={{ cursor: "pointer" }}
                       onClick={() => setOverrideType("off")}
                     >
                       <td style={{ width: 28, verticalAlign: "top" }}>
@@ -453,6 +439,20 @@ function ShiftsPageInner() {
                         />
                       </td>
                       <td style={{ verticalAlign: "top" }}>Off — not working</td>
+                    </tr>
+                    <tr
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setOverrideType("add")}
+                    >
+                      <td style={{ width: 28, verticalAlign: "top" }}>
+                        <input
+                          type="radio"
+                          checked={overrideType === "add"}
+                          onChange={() => setOverrideType("add")}
+                          style={{ marginTop: 3 }}
+                        />
+                      </td>
+                      <td style={{ verticalAlign: "top" }}>Add — extra working day(s)</td>
                     </tr>
                   </tbody>
                 </table>
