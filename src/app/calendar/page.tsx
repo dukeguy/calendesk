@@ -442,6 +442,21 @@ function CalendarPageInner() {
   const [dragConfirmMessage, setDragConfirmMessage] = useState<string | null>(null);
   const [resizeConfirmMessage, setResizeConfirmMessage] = useState<string | null>(null);
 
+  // Shown after booking a repeat appointment, once the new occurrences are
+  // saved — every later occurrence (not just the first) against that staff
+  // member's other existing bookings, so a clash six months from now isn't
+  // only discovered when someone happens to scroll the calendar that far.
+  // Informational only (the booking already went through) — see
+  // findRepeatClashes below.
+  type RepeatClash = {
+    occurrenceStart: string; // ISO
+    occurrenceEnd: string; // ISO
+    withCustomerName: string;
+    withStart: string; // ISO
+    withEnd: string; // ISO
+  };
+  const [repeatClashes, setRepeatClashes] = useState<RepeatClash[] | null>(null);
+
   // Zoom level (grid minutes per slot) and the current month/week/day view,
   // remembered per browser. Rendering of the calendar is held back (via
   // `prefsReady`) until these are read from localStorage, so it opens
@@ -1562,6 +1577,41 @@ function CalendarPageInner() {
     return null;
   }
 
+  // Checks a freshly booked set of repeat occurrences against this staff
+  // member's other existing bookings (whatever's currently loaded in
+  // `events` — every non-cancelled appointment, no matter how far out) and
+  // returns every overlap found, across the whole series, not just the
+  // first occurrence. Purely informational — the booking has already been
+  // saved by the time this runs.
+  function findRepeatClashes(
+    occurrences: { start: string; end: string }[],
+    targetStaffId: string
+  ): RepeatClash[] {
+    const clashes: RepeatClash[] = [];
+    for (const occ of occurrences) {
+      const occStart = new Date(occ.start).getTime();
+      const occEnd = new Date(occ.end).getTime();
+      for (const ev of events) {
+        const props = ev.extendedProps as
+          | { staffId?: string | null; status?: string; customerName?: string }
+          | undefined;
+        if (props?.staffId !== targetStaffId || props?.status !== "booked") continue;
+        const evStart = new Date(ev.start as string).getTime();
+        const evEnd = new Date(ev.end as string).getTime();
+        if (evStart < occEnd && evEnd > occStart) {
+          clashes.push({
+            occurrenceStart: occ.start,
+            occurrenceEnd: occ.end,
+            withCustomerName: props.customerName || "another customer",
+            withStart: ev.start as string,
+            withEnd: ev.end as string,
+          });
+        }
+      }
+    }
+    return clashes;
+  }
+
   // A non-blocking heads-up (not a confirm — nothing to decide here) shown
   // while the form is open if the selected customer's birthday falls
   // within a few days of this appointment's date either way.
@@ -2085,6 +2135,17 @@ function CalendarPageInner() {
       };
     });
 
+    // Checked against `events` (everything currently loaded) before these
+    // new rows are inserted, so this never matches the booking against
+    // itself.
+    const newClashes =
+      repeatEnabled && staffId
+        ? findRepeatClashes(
+            appointmentRows.map((row) => ({ start: row.start_time, end: row.end_time })),
+            staffId
+          )
+        : [];
+
     const { error: insertError } = await supabase.from("appointments").insert(appointmentRows);
     if (insertError) {
       setError(insertError.message);
@@ -2135,6 +2196,7 @@ function CalendarPageInner() {
 
     closeForm();
     loadAppointments();
+    if (newClashes.length > 0) setRepeatClashes(newClashes);
   }
 
   // If this appointment is part of a repeating series, ask which to delete
@@ -3718,6 +3780,41 @@ function CalendarPageInner() {
               </button>
               <button type="button" onClick={cancelEventResize}>
                 Cancel
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {repeatClashes && repeatClashes.length > 0 && (
+          <Modal
+            title={`${repeatClashes.length} clash${repeatClashes.length === 1 ? "" : "es"} in this repeat booking`}
+            onClose={() => setRepeatClashes(null)}
+          >
+            <p style={{ color: "#444" }}>
+              The repeat appointment was booked, but {repeatClashes.length === 1 ? "one occurrence" : "these occurrences"}{" "}
+              clash{repeatClashes.length === 1 ? "es" : ""} with an existing booking for the same staff member:
+            </p>
+            <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+              {repeatClashes.map((c, i) => (
+                <li key={i} style={{ marginBottom: 8 }}>
+                  <strong>
+                    {new Date(c.occurrenceStart).toLocaleDateString("en-GB", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                    , {formatTimeOfDay(new Date(c.occurrenceStart))}–
+                    {formatTimeOfDay(new Date(c.occurrenceEnd))}
+                  </strong>{" "}
+                  clashes with {c.withCustomerName} ({formatTimeOfDay(new Date(c.withStart))}–
+                  {formatTimeOfDay(new Date(c.withEnd))})
+                </li>
+              ))}
+            </ul>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" className="primary" onClick={() => setRepeatClashes(null)}>
+                OK
               </button>
             </div>
           </Modal>
