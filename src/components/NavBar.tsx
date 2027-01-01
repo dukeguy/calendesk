@@ -65,6 +65,9 @@ export default function NavBar() {
         <Link href="/issues" className={linkClass("/issues")} onClick={() => setMenuOpen(false)}>
           Issues
         </Link>
+        <Link href="/updates" className={linkClass("/updates")} onClick={() => setMenuOpen(false)}>
+          Updates
+        </Link>
         {isAdmin && (
           <Link href="/staff" className={linkClass("/staff", true)} onClick={() => setMenuOpen(false)}>
             Staff
@@ -80,9 +83,6 @@ export default function NavBar() {
             Shifts
           </Link>
         )}
-        <Link href="/updates" className={linkClass("/updates")} onClick={() => setMenuOpen(false)}>
-          Updates
-        </Link>
         {isAdmin && (
           <Link href="/admin" className={linkClass("/admin", true)} onClick={() => setMenuOpen(false)}>
             Admin
