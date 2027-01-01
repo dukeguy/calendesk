@@ -36,6 +36,7 @@ import {
   DAY_NAMES_SHORT,
   addDays,
   formatTimeLabel,
+  formatTimeOfDay,
   getEffectiveShift,
   isWeeklyScheduledWorking,
   startOfWeek,
@@ -164,7 +165,7 @@ function formatAuditDateTime(iso: string): string {
     day: "2-digit",
     month: "short",
     year: "numeric",
-  })} at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  })} at ${formatTimeOfDay(d)}`;
 }
 
 /** Date-only "YYYY-MM-DD" (local, not UTC) for an <input type="date">. */
@@ -2946,10 +2947,7 @@ function CalendarPageInner() {
             : openEditFormFromEvent({ id: e.id as string, ...evArg })
         }
       >
-        {new Date(e.start as string).toLocaleTimeString("en-GB", {
-          hour: "2-digit",
-          minute: "2-digit",
-        })}{" "}
+        {formatTimeOfDay(new Date(e.start as string))}{" "}
         {props.isBlocked ? (
           props.label || "Blocked"
         ) : (
@@ -3820,10 +3818,7 @@ function CalendarPageInner() {
                         year: "numeric",
                       })}{" "}
                       at{" "}
-                      {new Date(appt.start_time).toLocaleTimeString("en-GB", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {formatTimeOfDay(new Date(appt.start_time))}
                       {appt.recurrenceId && (
                         <span title="Part of a repeating appointment"> 🔁</span>
                       )}

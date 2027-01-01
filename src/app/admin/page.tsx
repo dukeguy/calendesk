@@ -19,6 +19,7 @@ import {
 } from "@/lib/supabaseClient";
 import { UPDATE_KIND_LABELS, UPDATE_KIND_COLORS, UPDATE_KIND_ORDER } from "@/lib/updateKinds";
 import { retrySmsReminder } from "@/lib/sms/retrySmsReminder";
+import { formatTimeOfDay } from "@/lib/shifts";
 
 type ExportRow = {
   start_time: string;
@@ -30,13 +31,12 @@ type ExportRow = {
   }[];
 };
 
-/** "DD/MM/YYYY HH:MM", local time — matches the rest of the app's en-GB
- * date formatting. */
+/** "DD/MM/YYYY 9:00 AM", local time — matches the rest of the app's
+ * en-GB date formatting and 12-hour time. */
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   const date = d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return `${date} ${time}`;
+  return `${date} ${formatTimeOfDay(d)}`;
 }
 
 /** Wraps a CSV field in quotes (doubling any internal quotes) whenever it

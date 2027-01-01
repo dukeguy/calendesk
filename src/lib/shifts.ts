@@ -41,6 +41,16 @@ export function formatTimeLabel(time: string): string {
   return `${h12}:${String(m).padStart(2, "0")} ${period}`;
 }
 
+/**
+ * A Date's local time of day as "9:00 AM" — the same 12-hour style as
+ * formatTimeLabel above and the calendar grid, used everywhere a
+ * timestamp's time needs showing so nothing reverts to 24-hour time.
+ */
+export function formatTimeOfDay(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return formatTimeLabel(`${pad(date.getHours())}:${pad(date.getMinutes())}`);
+}
+
 export type EffectiveShift =
   | { working: true; start: string; end: string; source: "override" | "weekly" }
   | { working: false; source: "override" | "weekly" | "none" };

@@ -5,15 +5,15 @@ import AuthGuard from "@/components/AuthGuard";
 import NavBar from "@/components/NavBar";
 import { supabase, UpdateLogEntry } from "@/lib/supabaseClient";
 import { UPDATE_KIND_LABELS, UPDATE_KIND_COLORS } from "@/lib/updateKinds";
+import { formatTimeOfDay } from "@/lib/shifts";
 
 type UpdateRow = UpdateLogEntry & { staff: { full_name: string } | null };
 
-/** "DD/MM/YYYY HH:MM", local time — same formatting as the Admin page. */
+/** "DD/MM/YYYY 9:00 AM", local time — same formatting as the Admin page. */
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   const date = d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return `${date} ${time}`;
+  return `${date} ${formatTimeOfDay(d)}`;
 }
 
 /** What's changed in the app recently — posted from the Admin page's

@@ -18,6 +18,7 @@ import { logKioskAction } from "@/lib/logKioskAction";
 import { sendAppointmentEmail } from "@/lib/email/sendAppointmentEmail";
 import { summarizeServiceNames } from "@/lib/serviceNameSummary";
 import { toProperCase } from "@/lib/textCase";
+import { formatTimeOfDay } from "@/lib/shifts";
 
 const PAGE_SIZE = 50;
 const PAST_PAGE_SIZE = 20;
@@ -784,7 +785,7 @@ function CustomersPageInner() {
       day: "2-digit",
       month: "short",
       year: "numeric",
-    })} at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+    })} at ${formatTimeOfDay(d)}`;
   }
 
   const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
