@@ -380,12 +380,14 @@ function ShiftsPageInner() {
                     <>
                       <input
                         type="time"
+                        lang="en-US"
                         value={d.start}
                         onChange={(e) => updateDay(activeCycleTab, i, { start: e.target.value })}
                       />
                       <span style={{ color: "#888" }}>to</span>
                       <input
                         type="time"
+                        lang="en-US"
                         value={d.end}
                         onChange={(e) => updateDay(activeCycleTab, i, { end: e.target.value })}
                       />
@@ -482,6 +484,7 @@ function ShiftsPageInner() {
                       <label>Start time</label>
                       <input
                         type="time"
+                        lang="en-US"
                         value={overrideStartTime}
                         onChange={(e) => setOverrideStartTime(e.target.value)}
                         required
@@ -491,6 +494,7 @@ function ShiftsPageInner() {
                       <label>End time</label>
                       <input
                         type="time"
+                        lang="en-US"
                         value={overrideEndTime}
                         onChange={(e) => setOverrideEndTime(e.target.value)}
                         required

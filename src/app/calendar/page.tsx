@@ -3328,6 +3328,7 @@ function CalendarPageInner() {
           <label>Start</label>
           <input
             type="datetime-local"
+            lang="en-US"
             value={start}
             onChange={(e) => handleStartChange(e.target.value)}
             required
@@ -3340,7 +3341,13 @@ function CalendarPageInner() {
               {totalMinutes > 0 ? "(auto-set from selected services)" : ""}
             </span>
           </label>
-          <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />
+          <input
+            type="datetime-local"
+            lang="en-US"
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+            required
+          />
         </div>
       </div>
 
@@ -3583,6 +3590,7 @@ function CalendarPageInner() {
                   <label>Start</label>
                   <input
                     type="datetime-local"
+                    lang="en-US"
                     value={blockStart}
                     onChange={(e) => setBlockStart(e.target.value)}
                     required
@@ -3592,6 +3600,7 @@ function CalendarPageInner() {
                   <label>End</label>
                   <input
                     type="datetime-local"
+                    lang="en-US"
                     value={blockEnd}
                     onChange={(e) => setBlockEnd(e.target.value)}
                     required
