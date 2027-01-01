@@ -678,7 +678,7 @@ function CalendarPageInner() {
   // apply the same change to its later occurrences too.
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatFrequency, setRepeatFrequency] = useState<RepeatFrequency>("weekly");
-  const [repeatEndMode, setRepeatEndMode] = useState<"count" | "noEnd">("count");
+  const [repeatEndMode, setRepeatEndMode] = useState<"count" | "noEnd">("noEnd");
   const [repeatCount, setRepeatCount] = useState(4);
   const [editingRecurrenceId, setEditingRecurrenceId] = useState<string | null>(null);
   const [editingRecurrenceLabel, setEditingRecurrenceLabel] = useState<string | null>(null);
@@ -1145,7 +1145,7 @@ function CalendarPageInner() {
     setError(null);
     setRepeatEnabled(false);
     setRepeatFrequency("weekly");
-    setRepeatEndMode("count");
+    setRepeatEndMode("noEnd");
     setRepeatCount(4);
     setEditingRecurrenceId(null);
     setEditingRecurrenceLabel(null);
@@ -1226,7 +1226,7 @@ function CalendarPageInner() {
     // opened — not carried over from whatever was left in the form before.
     setRepeatEnabled(false);
     setRepeatFrequency("weekly");
-    setRepeatEndMode("count");
+    setRepeatEndMode("noEnd");
     setRepeatCount(4);
     setChangeRepeatSettings(false);
     setFormOpen(true);
