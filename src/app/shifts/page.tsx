@@ -429,27 +429,29 @@ function ShiftsPageInner() {
                       style={{ cursor: "pointer" }}
                       onClick={() => setOverrideType("add")}
                     >
-                      <td style={{ width: 28 }}>
+                      <td style={{ width: 28, verticalAlign: "top" }}>
                         <input
                           type="radio"
                           checked={overrideType === "add"}
                           onChange={() => setOverrideType("add")}
+                          style={{ marginTop: 3 }}
                         />
                       </td>
-                      <td>Add — extra working day(s)</td>
+                      <td style={{ verticalAlign: "top" }}>Add — extra working day(s)</td>
                     </tr>
                     <tr
                       style={{ cursor: "pointer" }}
                       onClick={() => setOverrideType("off")}
                     >
-                      <td style={{ width: 28 }}>
+                      <td style={{ width: 28, verticalAlign: "top" }}>
                         <input
                           type="radio"
                           checked={overrideType === "off"}
                           onChange={() => setOverrideType("off")}
+                          style={{ marginTop: 3 }}
                         />
                       </td>
-                      <td>Off — not working</td>
+                      <td style={{ verticalAlign: "top" }}>Off — not working</td>
                     </tr>
                   </tbody>
                 </table>
