@@ -504,6 +504,18 @@ button.primary:disabled {
   text-decoration: none;
 }
 
+/* A checked-out (paid) appointment gets a solid green left edge in every
+   view (Month, Day and the custom Week grid) on top of its usual
+   service-category color, so it reads as "paid" at a glance without having
+   to spot the small checkmark in the event body. */
+.fc-event-checked-out {
+  box-shadow: inset 4px 0 0 0 #2e7d32;
+}
+
+.week-grid-event-checked-out {
+  box-shadow: inset 4px 0 0 0 #2e7d32;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

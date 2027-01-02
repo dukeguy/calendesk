@@ -2900,6 +2900,8 @@ function CalendarPageInner() {
       recurrenceId?: string | null;
       status?: AppointmentStatus;
       birthday?: string | null;
+      checkedOutAt?: string | null;
+      paymentMethod?: PaymentMethod | null;
     };
 
     if (props.isBlocked) {
@@ -2938,6 +2940,14 @@ function CalendarPageInner() {
           {isBirthdayNear(props.birthday, arg.event.start) && (
             <span title="Birthday coming up — click in for details" style={{ marginLeft: 4 }}>
               🎂
+            </span>
+          )}
+          {props.checkedOutAt && (
+            <span
+              title={`Checked out (${props.paymentMethod === "bank_transfer" ? "Bank Transfer" : "Cash"})`}
+              style={{ marginLeft: 4 }}
+            >
+              ✅
             </span>
           )}
           {props.status === "cancelled" && <span className="fc-event-status-badge"> Cancelled</span>}
@@ -3136,6 +3146,8 @@ function CalendarPageInner() {
       recurrenceId?: string | null;
       status?: AppointmentStatus;
       birthday?: string | null;
+      checkedOutAt?: string | null;
+      paymentMethod?: PaymentMethod | null;
     };
     const evArg = {
       start: e.start ? new Date(e.start as string) : null,
@@ -3152,7 +3164,8 @@ function CalendarPageInner() {
           (props.isBlocked ? " week-grid-event-blocked" : "") +
           (isPastEvent(evArg.end) ? " week-grid-event-past" : "") +
           (props.status === "cancelled" ? " week-grid-event-cancelled" : "") +
-          (props.status === "no_show" ? " week-grid-event-no-show" : "")
+          (props.status === "no_show" ? " week-grid-event-no-show" : "") +
+          (props.checkedOutAt ? " week-grid-event-checked-out" : "")
         }
         onClick={() =>
           props.isBlocked
@@ -3175,6 +3188,14 @@ function CalendarPageInner() {
             {props.recurrenceId && <span title="Part of a repeating appointment"> 🔁</span>}
             {isBirthdayNear(props.birthday, evArg.start) && (
               <span title="Birthday coming up — click in for details"> 🎂</span>
+            )}
+            {props.checkedOutAt && (
+              <span
+                title={`Checked out (${props.paymentMethod === "bank_transfer" ? "Bank Transfer" : "Cash"})`}
+              >
+                {" "}
+                ✅
+              </span>
             )}
             {props.status === "cancelled" && <span className="week-grid-event-status"> Cancelled</span>}
             {props.status === "no_show" && <span className="week-grid-event-status"> No-show</span>}
@@ -4419,10 +4440,15 @@ function CalendarPageInner() {
                 eventClassNames={(arg) => {
                   const classes: string[] = [];
                   if (isPastEvent(arg.event.end)) classes.push("fc-event-past");
-                  const props = arg.event.extendedProps as { isBlocked?: boolean; status?: AppointmentStatus };
+                  const props = arg.event.extendedProps as {
+                    isBlocked?: boolean;
+                    status?: AppointmentStatus;
+                    checkedOutAt?: string | null;
+                  };
                   if (props.isBlocked) classes.push("fc-event-blocked");
                   if (props.status === "cancelled") classes.push("fc-event-cancelled");
                   if (props.status === "no_show") classes.push("fc-event-no-show");
+                  if (props.checkedOutAt) classes.push("fc-event-checked-out");
                   return classes;
                 }}
                 height={viewMode === "day" ? "100%" : "auto"}
