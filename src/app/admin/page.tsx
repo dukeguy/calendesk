@@ -27,13 +27,22 @@ import { formatTimeOfDay } from "@/lib/shifts";
 // toggle below rather than conditional rendering) so switching tabs never
 // throws away an in-progress edit, like a half-written announcement or
 // export date range.
-type AdminTab = "announcements" | "emails" | "sms" | "failed-sms" | "export" | "feedback" | "updates";
+type AdminTab =
+  | "announcements"
+  | "emails"
+  | "sms"
+  | "failed-sms"
+  | "bank-transfers"
+  | "export"
+  | "feedback"
+  | "updates";
 
 const ADMIN_TABS: { id: AdminTab; label: string }[] = [
   { id: "announcements", label: "Announcement banner" },
   { id: "emails", label: "Customer emails" },
   { id: "sms", label: "Text reminders" },
   { id: "failed-sms", label: "Failed SMS reminders" },
+  { id: "bank-transfers", label: "Bank Transfers" },
   { id: "export", label: "Export appointments" },
   { id: "feedback", label: "Feedback" },
   { id: "updates", label: "Updates" },
@@ -592,6 +601,132 @@ function FailedSmsRemindersPanel() {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type BankTransferRow = {
+  id: string;
+  start_time: string;
+  checked_out_at: string;
+  customers: { first_name: string; last_name: string | null } | null;
+  appointment_services: {
+    position: number | null;
+    services: { name: string; price: number | null } | null;
+  }[];
+};
+
+/** Appointments checked out with "Bank Transfer" that haven't yet been
+ * acknowledged here — i.e. the money hasn't been confirmed as received in
+ * the business's bank account. Acknowledging one just clears it from this
+ * view; the checkout itself (and the appointment) is untouched. */
+function BankTransfersPanel() {
+  const { staff } = useCurrentStaff();
+  const [items, setItems] = useState<BankTransferRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [ackingId, setAckingId] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    const { data, error: queryError } = await supabase
+      .from("appointments")
+      .select(
+        "id, start_time, checked_out_at, customers:customer_id(first_name,last_name), appointment_services(position, services:service_id(name,price))"
+      )
+      .eq("payment_method", "bank_transfer")
+      .is("bank_transfer_acknowledged_at", null)
+      .order("checked_out_at", { ascending: true });
+
+    if (queryError) setError(queryError.message);
+    else setItems((data ?? []) as unknown as BankTransferRow[]);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  function servicesAndPrice(row: BankTransferRow) {
+    const links = [...(row.appointment_services ?? [])].sort(
+      (a, b) => (a.position ?? 0) - (b.position ?? 0)
+    );
+    const names = links.map((l) => l.services?.name).filter(Boolean) as string[];
+    const total = links.some((l) => l.services?.price != null)
+      ? links.reduce((sum, l) => sum + (l.services?.price ?? 0), 0)
+      : null;
+    return { names: names.join(", ") || "—", total };
+  }
+
+  async function handleAcknowledge(id: string) {
+    setAckingId(id);
+    const { error: updateError } = await supabase
+      .from("appointments")
+      .update({
+        bank_transfer_acknowledged_at: new Date().toISOString(),
+        bank_transfer_acknowledged_by_staff_id: staff?.id ?? null,
+      })
+      .eq("id", id);
+
+    setAckingId(null);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Bank Transfers</h2>
+      <p style={{ color: "#666", marginTop: -8 }}>
+        Appointments checked out with "Bank Transfer" selected. Once you've confirmed the money's
+        in the account, acknowledge it to clear it from this list.
+      </p>
+
+      {loading ? (
+        <p>Loading…</p>
+      ) : error ? (
+        <p className="error-text">{error}</p>
+      ) : items.length === 0 ? (
+        <p style={{ color: "#666" }}>None right now.</p>
+      ) : (
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Appointment</th>
+                <th>Customer</th>
+                <th>Services</th>
+                <th>Price paid</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const { names, total } = servicesAndPrice(item);
+                return (
+                  <tr key={item.id}>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(item.start_time)}</td>
+                    <td>{item.customers ? customerFullName(item.customers) : "—"}</td>
+                    <td>{names}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{total != null ? `£${total.toFixed(2)}` : "—"}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => handleAcknowledge(item.id)}
+                        disabled={ackingId === item.id}
+                      >
+                        {ackingId === item.id ? "Saving…" : "Acknowledged"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1182,6 +1317,9 @@ function AdminExportPageInner() {
             </div>
             <div style={{ display: activeTab === "failed-sms" ? "block" : "none" }}>
               <FailedSmsRemindersPanel />
+            </div>
+            <div style={{ display: activeTab === "bank-transfers" ? "block" : "none" }}>
+              <BankTransfersPanel />
             </div>
             <div style={{ display: activeTab === "export" ? "block" : "none" }}>
               <div className="card">

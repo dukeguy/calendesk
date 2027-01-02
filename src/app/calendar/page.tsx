@@ -24,6 +24,7 @@ import {
   BlockedTime,
   EmailSettings,
   AppointmentStatus,
+  PaymentMethod,
   customerFullName,
 } from "@/lib/supabaseClient";
 import { useCurrentStaff } from "@/lib/useCurrentStaff";
@@ -130,6 +131,10 @@ type AppointmentRow = {
   // the calendar.
   rescheduled_at: string | null;
   rescheduled_staff: { full_name: string } | null;
+  // Set once the customer has paid at checkout — see handleCheckout below.
+  checked_out_at: string | null;
+  payment_method: PaymentMethod | null;
+  checked_out_staff: { full_name: string } | null;
   customers: {
     first_name: string;
     last_name: string | null;
@@ -423,6 +428,8 @@ function CalendarPageInner() {
     | "cancel"
     | "no_show"
     | "mark_booked"
+    | "checkout"
+    | "undo_checkout"
     | "drag"
     | "resize"
     | "block_save"
@@ -633,6 +640,17 @@ function CalendarPageInner() {
   const [editingStatusChangedAt, setEditingStatusChangedAt] = useState<string | null>(null);
   const [editingRescheduledByName, setEditingRescheduledByName] = useState<string | null>(null);
   const [editingRescheduledAt, setEditingRescheduledAt] = useState<string | null>(null);
+  // Whether/how this appointment has been checked out (paid) — null until
+  // handleCheckout records a payment method. Drives the Check
+  // out/Undo checkout buttons and the "Checked out (Cash) by X on Y" line.
+  const [editingCheckedOutAt, setEditingCheckedOutAt] = useState<string | null>(null);
+  const [editingPaymentMethod, setEditingPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [editingCheckedOutByName, setEditingCheckedOutByName] = useState<string | null>(null);
+  // Open while the customer has been told to check out but hasn't said
+  // cash or bank transfer yet.
+  const [checkoutChoiceOpen, setCheckoutChoiceOpen] = useState(false);
+  // Stashed payment method while a kiosk PIN confirmation is pending.
+  const [pendingCheckoutMethod, setPendingCheckoutMethod] = useState<PaymentMethod | null>(null);
   const [staffId, setStaffId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomerName, setSelectedCustomerName] = useState("");
@@ -816,7 +834,7 @@ function CalendarPageInner() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), customers:customer_id(first_name,last_name,phone,email,contact_opt_out,patch_test_at,birthday), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
+          "id, staff_id, customer_id, start_time, end_time, notes, recurrence_id, recurrence_rule, status, staff:staff_id(full_name), status_changed_at, status_changed_staff:staff!status_changed_by(full_name), rescheduled_at, rescheduled_staff:staff!rescheduled_by(full_name), checked_out_at, payment_method, checked_out_staff:staff!checked_out_by_staff_id(full_name), customers:customer_id(first_name,last_name,phone,email,contact_opt_out,patch_test_at,birthday), appointment_services(service_id, position, services:service_id(name,category,duration_minutes,price))"
         )
         .neq("status", "cancelled")
         .order("start_time", { ascending: true })
@@ -899,6 +917,9 @@ function CalendarPageInner() {
             statusChangedByName: row.status_changed_staff?.full_name ?? null,
             rescheduledAt: row.rescheduled_at,
             rescheduledByName: row.rescheduled_staff?.full_name ?? null,
+            checkedOutAt: row.checked_out_at,
+            paymentMethod: row.payment_method,
+            checkedOutByName: row.checked_out_staff?.full_name ?? null,
           },
         };
       })
@@ -1173,6 +1194,9 @@ function CalendarPageInner() {
     setEditingStatusChangedAt(null);
     setEditingRescheduledByName(null);
     setEditingRescheduledAt(null);
+    setEditingCheckedOutAt(null);
+    setEditingPaymentMethod(null);
+    setEditingCheckedOutByName(null);
     setStaffId("");
     setCustomerId("");
     setSelectedCustomerName("");
@@ -1243,6 +1267,9 @@ function CalendarPageInner() {
       statusChangedByName?: string | null;
       rescheduledAt?: string | null;
       rescheduledByName?: string | null;
+      checkedOutAt?: string | null;
+      paymentMethod?: PaymentMethod | null;
+      checkedOutByName?: string | null;
     };
 
     setEditingId(ev.id);
@@ -1251,6 +1278,9 @@ function CalendarPageInner() {
     setEditingStatusChangedAt(props.statusChangedAt ?? null);
     setEditingRescheduledByName(props.rescheduledByName ?? null);
     setEditingRescheduledAt(props.rescheduledAt ?? null);
+    setEditingCheckedOutAt(props.checkedOutAt ?? null);
+    setEditingPaymentMethod(props.paymentMethod ?? null);
+    setEditingCheckedOutByName(props.checkedOutByName ?? null);
     setStaffId(props.staffId ?? "");
     setCustomerId(props.customerId ?? "");
     setSelectedCustomerName(props.customerName ?? "");
@@ -2516,6 +2546,92 @@ function CalendarPageInner() {
     loadAppointments();
   }
 
+  // Opens the Cash/Bank Transfer choice — the actual write happens in
+  // performCheckout once one is picked (and, on a kiosk, a PIN confirms it).
+  function handleCheckout() {
+    if (!editingId) return;
+    setCheckoutChoiceOpen(true);
+  }
+
+  function chooseCheckoutMethod(method: PaymentMethod) {
+    setCheckoutChoiceOpen(false);
+    setPendingCheckoutMethod(method);
+    if (isKiosk) {
+      setPinFor("checkout");
+      return;
+    }
+    performCheckout(method);
+  }
+
+  async function performCheckout(method: PaymentMethod, confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
+
+    const actor = confirmedBy ?? loggedInStaff;
+    const { error } = await supabase
+      .from("appointments")
+      .update({
+        checked_out_at: new Date().toISOString(),
+        payment_method: method,
+        checked_out_by_staff_id: actor?.id ?? null,
+      })
+      .eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_checkout", recordId: editingId });
+    }
+
+    setPendingCheckoutMethod(null);
+    closeForm();
+    loadAppointments();
+  }
+
+  function handleUndoCheckout() {
+    if (!editingId) return;
+    if (!confirm("Undo this checkout? It'll go back to not paid.")) return;
+    if (isKiosk) {
+      setPinFor("undo_checkout");
+      return;
+    }
+    performUndoCheckout();
+  }
+
+  async function performUndoCheckout(confirmedBy?: Staff) {
+    setPinFor(null);
+    if (!editingId) return;
+
+    const { error } = await supabase
+      .from("appointments")
+      .update({
+        checked_out_at: null,
+        payment_method: null,
+        checked_out_by_staff_id: null,
+        // A bank transfer that's already been acknowledged in the Admin >
+        // Bank Transfers panel is no longer a valid record once the
+        // checkout itself is undone.
+        bank_transfer_acknowledged_at: null,
+        bank_transfer_acknowledged_by_staff_id: null,
+      })
+      .eq("id", editingId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    if (confirmedBy) {
+      await logKioskAction({ staffId: confirmedBy.id, action: "appointment_undo_checkout", recordId: editingId });
+    }
+
+    closeForm();
+    loadAppointments();
+  }
+
   // Shared by drag (handleEventDrop) and resize (handleEventResize) below —
   // both change an appointment's start/end the same "moved" way, just via
   // a different FullCalendar gesture.
@@ -3533,10 +3649,26 @@ function CalendarPageInner() {
             No show
           </button>
         )}
+        {editingId && editingStatus === "booked" && !editingCheckedOutAt && (
+          <button type="button" onClick={handleCheckout} style={{ color: "#2e7d32" }}>
+            Check out
+          </button>
+        )}
+        {editingId && editingCheckedOutAt && (
+          <button type="button" onClick={handleUndoCheckout} style={{ color: "#b35c00" }}>
+            Undo checkout
+          </button>
+        )}
         {editingId && isAdmin && (
           <button type="button" onClick={handleDelete} style={{ color: "#c0392b" }}>
             Delete appointment
           </button>
+        )}
+        {editingId && editingCheckedOutAt && (
+          <span style={{ fontSize: 12, color: "#888" }}>
+            Checked out ({editingPaymentMethod === "bank_transfer" ? "Bank Transfer" : "Cash"}) by{" "}
+            {editingCheckedOutByName ?? "someone"} on {formatAuditDateTime(editingCheckedOutAt)}
+          </span>
         )}
       </div>
     </form>
@@ -3844,6 +3976,9 @@ function CalendarPageInner() {
               if (pinFor === "cancel") return void performCancel(pendingCancelScope, staff);
               if (pinFor === "no_show") return void performNoShow(staff);
               if (pinFor === "mark_booked") return void performMarkBooked(staff);
+              if (pinFor === "checkout")
+                return void (pendingCheckoutMethod && performCheckout(pendingCheckoutMethod, staff));
+              if (pinFor === "undo_checkout") return void performUndoCheckout(staff);
               if (pinFor === "drag")
                 return void (pendingDropInfo && performEventDrop(pendingDropInfo, staff));
               if (pinFor === "resize")
@@ -3860,8 +3995,26 @@ function CalendarPageInner() {
               setPinFor(null);
               setPendingDropInfo(null);
               setPendingResizeInfo(null);
+              setPendingCheckoutMethod(null);
             }}
           />
+        )}
+
+        {checkoutChoiceOpen && (
+          <Modal title="Check out" onClose={() => setCheckoutChoiceOpen(false)}>
+            <p style={{ color: "#444" }}>How did the customer pay?</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+              <button type="button" className="primary" onClick={() => chooseCheckoutMethod("cash")}>
+                Cash
+              </button>
+              <button type="button" className="primary" onClick={() => chooseCheckoutMethod("bank_transfer")}>
+                Bank Transfer
+              </button>
+              <button type="button" onClick={() => setCheckoutChoiceOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </Modal>
         )}
 
         {deleteChoiceOpen && (

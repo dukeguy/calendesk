@@ -116,6 +116,11 @@ export type Service = {
 // it. Only an outright delete (admin-only) removes the record.
 export type AppointmentStatus = "booked" | "cancelled" | "no_show";
 
+// How a checked-out appointment was paid. A bank transfer also needs a
+// separate acknowledgement once the money is confirmed in the bank account
+// — see bank_transfer_acknowledged_at below.
+export type PaymentMethod = "cash" | "bank_transfer";
+
 export type Appointment = {
   id: string;
   staff_id: string | null;
@@ -125,6 +130,11 @@ export type Appointment = {
   notes: string | null;
   status: AppointmentStatus;
   created_at: string;
+  checked_out_at: string | null;
+  payment_method: PaymentMethod | null;
+  checked_out_by_staff_id: string | null;
+  bank_transfer_acknowledged_at: string | null;
+  bank_transfer_acknowledged_by_staff_id: string | null;
 };
 
 // One appointment can have one or more services (many-to-many join).
