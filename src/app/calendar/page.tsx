@@ -2947,7 +2947,7 @@ function CalendarPageInner() {
               title={`Checked out (${props.paymentMethod === "bank_transfer" ? "Bank Transfer" : "Cash"})`}
               style={{ marginLeft: 4 }}
             >
-              ✅
+              {props.paymentMethod === "bank_transfer" ? "🏦" : "💷"}
             </span>
           )}
           {props.status === "cancelled" && <span className="fc-event-status-badge"> Cancelled</span>}
@@ -3194,7 +3194,7 @@ function CalendarPageInner() {
                 title={`Checked out (${props.paymentMethod === "bank_transfer" ? "Bank Transfer" : "Cash"})`}
               >
                 {" "}
-                ✅
+                {props.paymentMethod === "bank_transfer" ? "🏦" : "💷"}
               </span>
             )}
             {props.status === "cancelled" && <span className="week-grid-event-status"> Cancelled</span>}
